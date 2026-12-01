@@ -1,190 +1,93 @@
-# Volatility Regime Shift and Extreme Tail Risk of Tesla Stock Returns
+# tesla-volatility-evt
 
-[![R](https://img.shields.io/badge/R-4.3.2-276DC3?logo=r&logoColor=white)](https://www.r-project.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Reproduction](https://img.shields.io/badge/end--to--end-~55s-brightgreen)]()
+特斯拉股价波动结构转型与尾部风险量化 —— 本科毕业论文的可复现工程实现。
+样本：TSLA 复权日度数据，2019-08-01 至 2025-12-31，1613 个交易日收益率。
+方法：内生结构断点 → 分阶段 sGARCH-t / GJR-t → POT-GPD 尾部 → 双层 VaR/ES 滚动回测。
+一条命令复现全部表格：`Rscript R/99_run_all.R`（R ≥ 4.3，约 1 分钟）。
 
-A reproducible empirical pipeline that answers one question:
-
-> **When Tesla was added to the S&P 500, did its volatility *mechanism* change — and did the tail risk actually get smaller, or only quieter?**
-
-The short answer from the data: the official announcement was on **2020-11-16**, but the structural break in the data is **2021-03-18** — four months later, once passive funds had finished building the position. After that point the *unconditional* volatility level fell, while the *left tail* became structurally heavier.
-
-This repository is the code and reproduction record behind my BSc thesis
-*Quantitative Research on Volatility Characteristics of Tesla Stock Returns*
-(Luo Enze, Zhongnan University of Economics and Law, 2026).
+> **核心结论（与论文修订版一致）**：散户主导期向机构沉淀期转型后，特斯拉的
+> **波动中枢显著下移**（年化波动 78.9% → 59.7%），**极端损失绝对水平全面下降**，
+> 但**厚尾特征并未消除**（两阶段 GPD 形状参数差异不显著，p = 0.55）；
+> “利好冲击强于利空”的逆向狂热假说**未获数据支持**。
 
 ---
 
-## Pipeline at a glance
+## Key results (this repo's run, R 4.3.2 / rugarch)
 
-```
-prices ─► log returns ─► Bai-Perron break + Monte-Carlo placebo
-                              │
-                              ├─► stage 1 (retail-dominated)
-                              └─► stage 2 (institutional)
-                                        │
-        sGARCH(1,1)-t  ◄────────────────┘
-              │
-              ├─► standardised residuals ─► POT-GPD tail fit (per stage)
-              │                                   │
-              └───────────────────────────────────┴─► dynamic VaR / ES
-                                                          │
-                                          252-day out-of-sample backtest
-                                          Kupiec UC + Christoffersen CC
-```
+| 模块 | 结果 |
+|---|---|
+| 描述统计 | 偏度 −0.068，峰度 6.50，JB = 830.0 (p≈0)，ARCH-LM(10) = 74.3 (p≈0) |
+| 内生断点 | **2021-03-18**（BIC 选阶 m*=1，滞后标普纳入公告约 4 个月） |
+| 方差齐性 | Brown-Forsythe F = 15.34 (p = 9.3e-5)；公告日 F = 10.30 (p = 0.0014) |
+| 时间安慰剂 | N = 1000，仅 2 次超过真实 F → **p = 0.002**，排除伪断点 |
+| 波动中枢 | 阶段一 sd 4.97%/日（年化 78.9%）→ 阶段二 3.76%/日（年化 59.7%） |
+| GARCH 持续性 | α+β：0.9990 → 0.9931；冲击响应 α：0.261 → 0.040；t 自由度 ν：3.3 → 5.3 |
+| 方向不对称 | GJR γ 两阶段均不显著（t = 0.24 / 1.37）；半方差比 0.736 / 0.970，CI 均跨 1 |
+| 大涨大跌 | ≥5% 涨/跌：57/33 (p=0.015，涨多) → 90/96 (p=0.714，对称) |
+| GPD 形状 ξ | +0.132 → −0.002，差异 z = −0.60，**p = 0.550 不显著** |
+| 静态 VaR95/ES95 | 6.92%/11.52% → 6.05%/8.51%（99%、99.5% 档同步收窄） |
+| 703 天滚动回测 | 双层 EVT：95% 击穿 31 次 (Kupiec p=0.46)、99% 击穿 7 次 (**p=0.99**)，ES 校准比 1.00 |
+| 对照模型 | 正态 VaR 两头失守：95% 过保守 (23 次, p=0.025)、99% 失守 (13 次, p=0.043) |
 
-## Quick start
+完整数值见 `output/tables/`（运行后生成，7 张主表 + 2 张附表 + 回测逐日序列）。
+与论文数字的微小差异及原因，逐条记录在 [`docs/REPRO_NOTES.md`](docs/REPRO_NOTES.md)。
+
+## Quickstart
 
 ```bash
 git clone https://github.com/softbad123/tesla-volatility-evt.git
 cd tesla-volatility-evt
-Rscript data/fetch_data.R        # refresh prices from Yahoo Finance (optional)
-Rscript R/99_run_all.R           # full pipeline, ~55 s
+Rscript -e "install.packages(c('xts','zoo','tseries','FinTS','moments','strucchange','car','rugarch','forecast','evd'))"
+Rscript R/99_run_all.R        # ~1 min, all tables -> output/tables/
 ```
 
-Requirements: R ≥ 4.2 and
-
-```r
-install.packages(c("xts","zoo","tseries","FinTS","moments",
-                   "strucchange","car","rugarch","forecast","evd","jsonlite"))
-```
-
-All tables are written to `output/tables/`.
-
----
-
-## Results
-
-### 1. Where the regime actually changed
-
-Bai-Perron with the number of breaks selected by BIC (null model BIC = −6851.23 vs. one-break BIC = −6853.27) locates a single endogenous break at **2021-03-18**.
-
-| Test | Statistic | p | Reading |
-|---|---|---|---|
-| Chow at announcement (2020-11-16) | F = 11.09 | 0.0009 | announcement day is already unstable |
-| Levene across the break | F = 14.64 | 0.0001 | variance homogeneity rejected |
-| Monte-Carlo time placebo (N = 500) | 5/500 exceed | **0.0100** | real break is not a random draw |
-
-Variance centre falls from **0.0025 → 0.0014** across the break: the volatility *floor* drops, consistent with deeper institutional order flow.
-
-![Absolute log returns with the detected break](figures/fig06_abs_return_breaks.png)
-
-### 2. The asymmetry runs the "wrong" way in stage 1
-
-ARMA(0,0)–sGARCH(1,1)–skewed-t, QMLE:
-
-| | μ | ω | α₁ | β₁ | ν |
-|---|---|---|---|---|---|
-| full sample | 0.00209 | 2.5e-05 | 0.0571 | 0.9326 | 4.40 |
-
-Persistence α₁+β₁ = **0.990** (stage 1: 0.999, stage 2: 0.993) — near-integrated volatility, so shocks decay slowly.
-
-![News impact curves of the two stages](figures/fig11_nic_overlap.png)
-
-### 3. The tail got heavier even as the level got calmer
-
-Peaks-over-threshold, GPD fitted to negative standardised residuals at the 90th percentile:
-
-| Stage | ξ (shape) | s.e. | β (scale) | exceedances |
-|---|---|---|---|---|
-| stage 1 (retail) | **−0.275** | 0.130 | 0.908 | 41 / 410 |
-| stage 2 (institutional) | **+0.083** | 0.105 | 0.595 | 121 / 1203 |
-
-Two-sided Z test on Δξ: **Z = 2.15, p = 0.0317**.
-
-A negative shape parameter means a bounded (Weibull-type) tail; a positive one means a heavy (Fréchet-type) tail. The regime shift moves the residual tail from bounded to heavy — routine volatility was smoothed, but the extreme left tail became unbounded.
-
-![GPD tail comparison](figures/fig14_gpd_tail_compare.png)
-
-### 4. Out-of-sample VaR / ES, 252 days
-
-Rolling one-step-ahead volatility (moving window, re-estimated every 5 days), EVT quantile from in-sample residuals:
-
-| Model | Hits | Expected | Kupiec p | Christoffersen p |
-|---|---|---|---|---|
-| sGARCH-EVT (rolling) | 8 | 12.6 | 0.155 | 0.280 |
-| sGARCH-EVT (static forecast) | 6 | 12.6 | 0.034 | 0.092 |
-| naive rolling sd + normal | 8 | 12.6 | 0.155 | 0.280 |
-
-![Out-of-sample VaR and ES](figures/fig15_var_es_backtest.png)
-
-Both coverage tests are passed by the rolling specification, in a *conservative* direction (8 hits vs. 12.6 expected). **The naive benchmark passes as well — on this sample the EVT machinery does not beat a rolling standard deviation in hit count.** See limitations.
-
----
-
-## Reproduction status vs. the thesis
-
-Honest bookkeeping. The thesis reports numbers from a price file that is not part of this repository (a different vendor / adjustment convention), so this table records what the committed pipeline actually produces today.
-
-| Quantity | Thesis | This repo | Status |
-|---|---|---|---|
-| skewness | −0.0679 | −0.0680 | ✓ |
-| excess kurtosis | 6.5117 | 6.5116 | ✓ |
-| break date | 2021-03-18 | 2021-03-18 | ✓ |
-| Chow F at 2020-11-16 | 11.23 | 11.09 | ≈ |
-| Levene F | 14.78 | 14.64 | ≈ |
-| variance centre (stage1→2) | 0.0042 → 0.0015 | 0.0025 → 0.0014 | direction ✓, level differs |
-| placebo empirical p | 0.1360 | **0.0100** | ✗ |
-| ξ stage 1 | −0.2593 | −0.2753 | ≈ |
-| ξ stage 2 | +0.0774 | +0.0832 | ≈ |
-| Δξ Z-test p | 0.0331 | 0.0317 | ≈ |
-| 252-day hits | 12 | **8** | ✗ |
-| Kupiec p | 0.8613 | **0.1553** | ✗ |
-| Christoffersen p | 0.5390 | 0.2799 | ✗ |
-
-Two divergences are substantive and are documented in [`docs/REPRO_NOTES.md`](docs/REPRO_NOTES.md):
-
-- **Placebo p-value.** The thesis reports 0.1360, which does *not* reject a random break at conventional levels and is inconsistent with the thesis text. The committed pipeline (same seed, same replication count) returns 0.0100. The reproducible evidence is *stronger* than the published claim, not weaker — which suggests the thesis number is a transcription or implementation error. This is the first item to re-check before citing the placebo result anywhere.
-- **Backtest hits.** 8 vs. 12 comes from a protocol difference: the appendix snippet uses the in-sample fitted σ of the full stage-2 fit, which is not an out-of-sample test. This repo uses a rolling forecast and reports the static variant as a sensitivity row.
-
-The exogenous 4-dimensional event matrix (news polarity × volume surge ratio) that powers the sGARCH-**X** part is **not** included, because it was built from a news corpus that is not redistributable. The code path exists (`build_events()` in `R/03_sgarchx.R`, `USE_X` in `R/00_setup.R`) and falls back to plain sGARCH when the file is absent. Consequently the thesis coefficients on extreme-positive (0.0088) and extreme-negative (0.0041) shocks are **not reproduced here**.
-
----
+数据已随仓库提交（`data/tsla_daily.csv`），无需联网即可复现；
+如需刷新数据：`Rscript data/fetch_data.R`（Yahoo Finance chart API）。
 
 ## Repository layout
 
 ```
-R/             five-module pipeline + one-command runner
-data/          price CSV + refresh script
-figures/       the 15 figures from the thesis (renamed, fig01…fig15)
-paper/         thesis PDF and LaTeX source
-docs/          method notes (中文) and reproduction log
-output/        generated tables (not committed)
+R/
+  00_setup.R        # packages + global parameters (seed, N_SIM, W, step ...)
+  01_data.R         # returns (%), normality / ADF / ARCH-LM, ADF spec grid
+  02_breaks.R       # Bai-Perron + BIC, Brown-Forsythe, Monte-Carlo placebo
+  03_garch.R        # sGARCH-t & GJR-t per stage, persistence, half-life
+  04_asymmetry.R    # semivariance ratio + bootstrap CI, large moves, Engle-Ng
+  05_evt.R          # POT-GPD on raw losses, xi difference test, VaR/ES grid
+  06_backtest.R     # W=500 rolling, refit every 21d, 3 models x 2 levels,
+                    # Kupiec & Christoffersen implemented from scratch
+  99_run_all.R      # one-command entry point
+data/               # tsla_daily.csv + fetch script + data dictionary
+figures/            # 14 figures from the thesis (see gallery below)
+paper/              # thesis PDF + LaTeX source (revised version)
+docs/
+  METHOD_NOTES.md   # 中文方法论导读：每个模块在做什么、为什么、面试十问
+  REPRO_NOTES.md    # 复现环境、与论文数字的逐项对照、已知坑
+output/tables/      # generated CSVs (gitignored, recreated by the pipeline)
 ```
 
-## Known limitations
+## Gallery
 
-1. **Single asset.** One series, one break. A cross-asset panel would separate a Tesla story from an index-inclusion story.
-2. **Break-date uncertainty is wide.** The 95% confidence interval of the break spans observations 269–750; the point estimate is sharp but the date is not identified with precision.
-3. **POT threshold is fixed at the 90th percentile** rather than selected by a stability plot of ξ.
-4. **No EVT advantage in hit count** on this window — the value of the EVT layer here is a properly scaled ES and an unbounded tail, not better VaR coverage.
-5. **The X part is unverified** (see above).
+| | |
+|---|---|
+| ![returns](figures/fig04_log_return_timeline.png) 收益率时序 | ![breaks](figures/fig06_abs_return_breaks.png) 波动代理与断点 |
+| ![bic](figures/fig07_baiperron_bic_rss.png) BIC/RSS 选阶 | ![placebo](figures/fig08_placebo_distribution.png) 安慰剂分布 |
+| ![qq1](figures/fig01_stage1_qq.png) 阶段一 Q-Q | ![qq2](figures/fig02_stage2_qq.png) 阶段二 Q-Q |
+| ![asym](figures/fig09_asymmetry.png) 方向性不对称检验 | ![vol](figures/fig10_cond_volatility.png) 条件波动率对比 |
+| ![kde](figures/fig11_kde_overlap.png) 两阶段密度重叠 | ![gpd](figures/fig12_gpd_tail.png) GPD 尾部对比 |
+| ![thr](figures/fig13_gpd_threshold.png) 阈值敏感性 | ![bt](figures/fig14_backtest.png) 样本外 VaR/ES 盲测 |
 
-## Data & citation
+## Honest notes
 
-Daily OHLCV, 2019-08-01 → 2025-12-31 (1 613 trading days), split- and dividend-adjusted close, retrieved from Yahoo Finance via `data/fetch_data.R`. Market data remains subject to the provider's terms; it is committed here only so that the results are reproducible.
+- 本项目为**毕业论文的 AI 辅助协作开发 + 独立复现审计**：分析框架与论文写作借助
+  AI 工具完成，本仓库的 R 管线为独立重写（论文附录为 Python），并对全部关键数字
+  做了逐项复核。复现中发现并修正的问题记录在 `docs/REPRO_NOTES.md`。
+- 论文经历过一次重要修订：早期版本的“机构化加剧尾部风险”结论在复核中被推翻，
+  当前仓库与论文**修订版**口径一致——尾部绝对水平下降、厚尾未消除。
+- 数据为 Yahoo Finance 复权价，与论文所用东方财富/纳斯达克数据存在微小差异，
+  不影响任何结论方向；差异明细见复现说明。
+- 本项目仅用于学术与求职作品展示，**不构成投资建议**。
 
-```bibtex
-@misc{luo2026teslavol,
-  author = {Luo, Enze},
-  title  = {Quantitative Research on Volatility Characteristics of Tesla Stock Returns},
-  year   = {2026},
-  note   = {BSc thesis, Zhongnan University of Economics and Law;
-            code: https://github.com/softbad123/tesla-volatility-evt}
-}
-```
+## License
 
-MIT licensed (code). The thesis text remains © the author.
-
----
-
-## 中文说明
-
-这是本科毕业论文《特斯拉股价收益率波动特征的量化研究》的**可复现代码仓库**。
-
-用一条命令跑完五个模块：数据与基础检验 → Bai-Perron 结构断点 + 蒙特卡洛安慰剂 → sGARCH 建模与新闻冲击曲线 → POT-GPD 极值尾部 → 252 天样本外 VaR/ES 回测。
-
-三个结论：真实结构断点在 **2021-03-18**（比标普 500 公告日晚 4 个月）；断点后无条件波动水平下降，但**左尾形态由有界转为厚尾**（ξ 由 −0.275 升至 +0.083，p = 0.032）；样本外 VaR 通过 Kupiec 与 Christoffersen 双重检验，方向偏保守。
-
-`docs/REPRO_NOTES.md` 逐条记录了与论文原文的差异——包括两处**没能复现**的数字。把差异写清楚，比让结果好看更重要。
+MIT（代码）。`paper/` 下论文版权归作者本人所有；行情数据遵循数据提供方条款。

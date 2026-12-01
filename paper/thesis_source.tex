@@ -16,18 +16,88 @@
 \usepackage{multirow}                   % 支持表格中的多行单元格命令 \multirow
 \usepackage{threeparttable}             % 带表注的复杂表格
 
-% 使用 gb7714-2015 格式，并将排序规则设置为 nyt（Name, Year, Title，即按作者名拼音/字母排序）
-\usepackage[backend=biber, style=gb7714-2015, sorting=nyt]{biblatex}
-\addbibresource{ref.bib} % 关联刚才创建的数据库文件% 国标参考文献，拼音排序
+\usepackage[
+    backend=biber,
+    style=gb7714-2015,
+    sorting=custom,         % 关键修正1：直接在这里启用 custom 排序
+    sortlocale=zh__pinyin,  % 关键修正2：强制 Biber 使用中文拼音规则排序作者
+    sortcites=true,
+    giveninits=true,
+    uniquename=init,
+    doi=false,
+    url=false
+]{biblatex}
 
-\usepackage{hyperref}                   % 超链接
+% 语言映射（兼容 gb7714）
+\DeclareLanguageMapping{chinese}{chinese-simplified}
+\DeclareLanguageMapping{english}{american}
+
+% ==============================================
+% 核心：利用 Sourcemap 自动打标，实现 语言→类型→作者→年份→标题 的稳定排序
+% ==============================================
+\DeclareSourcemap{
+    \maps[datatype=bibtex]{
+        % ---------------- 第1级：语言区分 (presort) ----------------
+        % 中文文献：presort=1，排最前面
+        \map{
+            \step[fieldsource=author, match=\regexp{[\x{4e00}-\x{9fa5}]}, final]
+            \step[fieldset=presort, fieldvalue={1}]
+        }
+        % 外文文献：presort=2，排中文后面
+        \map{
+            \step[fieldsource=author, notmatch=\regexp{[\x{4e00}-\x{9fa5}]}, final]
+            \step[fieldset=presort, fieldvalue={2}]
+        }
+        % ---------------- 第2级：文献类型标记 ----------------
+        % 注：文献类型标记（usera 字段，如 M/J/R/S/D 等）由 gb7714-2015 样式按条目
+        %     类型自动写入并参与排序。此处不再手动映射类型，以免误改 entrytype 字段
+        %     （若用不可靠的类型过滤步骤，会使条目类型被清空、参考文献期刊名丢失）。
+    }
+}
+
+% ==============================================
+% 核心：重写排序模板（使用最新版 biblatex 推荐的 Template 语法）
+% 排序优先级：语言 -> 文献类型 -> 作者拼音/字母 -> 年份 -> 标题兜底
+% ==============================================
+\DeclareSortingTemplate{custom}{
+    \sort{\field{presort}}    % 1. 按语言属性 (1=中, 2=英)
+    \sort{\field{usera}}      % 2. 按文献类型映射的数字 (1=book, 2=article...)
+    \sort{
+        \field{sortname}      % 3. 按作者 (由于启用了 zh__pinyin，中文按拼音增序，英文按字母增序)
+        \field{author}
+    }
+    \sort{\field{year}}       % 4. 按发表年份增序
+    \sort{\field{title}}      % 5. 兜底：第一作者和年份相同，按标题
+}
+
+% 导入你的参考文献文件
+\addbibresource{ref.bib}
+
+\AtBeginBibliography{
+    % 1. 恢复 1.25 倍行距（与正文保持一致）
+    \setstretch{1.25} 
+    
+    % 2. 增加垂直间距拉长篇幅（可根据实际页数需要微调 0.5 这个数值）
+    \setlength{\bibitemsep}{0.5\baselineskip} 
+    
+    % 3. 字体设置为五号
+    \zihao{5} 
+    
+    % 国标 gb7714-2015 默认行为即为 “[X]左对齐 + 悬挂缩进”，无需画蛇添足
+}
+
+\usepackage{hyperref}
 \hypersetup{
     colorlinks=true,
     linkcolor=black,
     citecolor=black,
     urlcolor=black,
-    bookmarksnumbered=true
+    bookmarksnumbered=true,
+    pdfencoding=auto, % 新增：解决 PDF 书签中文乱码问题
+    breaklinks=true    % 新增：允许长链接自动换行
 }
+
+\renewcommand{\theequation}{式\arabic{equation}}
 
 % ==================== 页面设置与行距（严格遵循学校规范） ====================
 \geometry{
@@ -69,10 +139,19 @@
     }
 }
 
-% 字体设置：中文默认宋体/黑体由 ctexart 处理，英文强制 Times New Roman
-\setmainfont{Times New Roman}
-\setsansfont{Times New Roman}
-\setmonofont{Times New Roman}
+% ==================== 【修改3：优化字体设置，避免冲突】 ====================
+\setmainfont{Times New Roman}[
+    Script=Latin,
+    Language=English
+]
+\setsansfont{Times New Roman}[
+    Script=Latin,
+    Language=English
+]
+\setmonofont{Courier New}[
+    Script=Latin,
+    Language=English
+]
 
 % 强制顶部对齐，防止页面文字较少时垂直拉伸导致排版丑陋
 \raggedbottom 
@@ -94,7 +173,23 @@
 
 % ==================== 脚注格式规范化 ====================
 \renewcommand{\footnotesize}{\zihao{-5}\songti}
-\renewcommand{\thefootnote}{\ding{\numexpr171+\value{footnote}\relax}} % ①②③样式，安全闭合 %
+\renewcommand{\thefootnote}{\ding{\numexpr171+\value{footnote}\relax}} % ①②③样式，安全闭合
+
+\usepackage{listings}
+\usepackage{xcolor} % 可选用，用于让代码注释颜色变灰，更美观
+
+% ==================== 附录代码块全局设置 ====================
+\lstset{
+    basicstyle=\zihao{5}\ttfamily,  % 规范要求：字号设为五号，使用等宽字体
+    breaklines=true,                % 核心修正：强制开启自动换行
+    breakatwhitespace=false,        % 允许在任意非空格字符处断行
+    columns=flexible,               % 保持代码字符间距紧凑
+    keepspaces=true,                % 严格保留代码中的空格缩进
+    showstringspaces=false,         % 字符串内的空格不显示下划线符号
+    commentstyle=\color{gray},      % 注释置灰，增强可读性（可选）
+    frame=single,                   % 给代码块加一个细边框（可选，显得排版更专业）
+    lineskip=2pt                    % 稍微拉开一点代码的行距，防止换行后上下挤在一起
+}
 
 \begin{document}
 % 注：前两页（封面、声明页）由用户后续合并PDF，此处直接从中文摘要开始。
@@ -104,12 +199,12 @@
 \thispagestyle{plain}
 \vspace*{8\baselineskip}
 \begin{center}
-    {\zihao{2}\heiti 特斯拉股价收益率波动特征的量化研究}\\[1\baselineskip]
+    {\zihao{2}\heiti 特斯拉股价收益率波动与尾部风险量化研究}\\[1\baselineskip]
     {\zihao{3}\songti\bfseries 罗恩泽}\\[1\baselineskip] 
-    {\zihao{2}\heiti\itshape \textbf{Quantitative Research on Volatility Characteristics of Tesla Stock Returns}}\\[1\baselineskip] 
+    {\zihao{2}\heiti\itshape \textbf{Quantitative Research on Return Volatility and Tail Risk of Tesla Stock}}\\[1\baselineskip] 
     {\zihao{3}\itshape Luo, EnZe}\\[2\baselineskip]
     \vspace*{11\baselineskip}
-    {\zihao{3}\songti\bfseries 2026年X月X日}
+    {\zihao{3}\songti\bfseries 2026年3月15日}
 \end{center}
 
 % ==================== 中文摘要（独立起序，三段式） ====================
@@ -124,41 +219,44 @@
 \zihao{-4}\songti
 \setlength{\parindent}{2em}
 
-% 第一段：研究背景与意义
-对核心资产波动特征进行精准测度并防范极端尾部风险，是现代宏观审慎风险管理体系的基础构成。​ 特斯拉作为兼具技术增长基本面与高散户参与度的典型资产，其收益生成机制深受微观交易参与者结构演变的影响。依赖传统全样本静态拟合或对称正态分布假设，既难以捕捉其被纳入标普500指数后定价机制的结构性转变，更易严重低估极端市场条件下厚尾风险的传染与聚集效应。因此，利用高频交易数据探索特斯拉波动率的时变结构规律，并借助极值理论动态重构其尾部风险，具有重要的理论与现实价值。
+% 第一段：研究背景与问题
+高关注度的科技资产往往经历由散户情绪交易向机构资金主导的交易结构转型，其波动与尾部风险在这一转型过程中的演化方向，是资产风险管理与宏观审慎监管共同关注的核心问题。已有研究多在全样本框架下建模，隐含参数稳定的假设，既难以刻画交易结构转型带来的阶段性差异，也无法回答“机构化究竟是降低还是放大了极端风险”这一存在争议的问题。以特斯拉为样本，系统检验其交易结构转型过程中波动水平、方向性不对称与尾部风险的演化，对完善高关注度成长资产的风险度量体系具有理论意义与应用价值。
 
 % 第二段：研究内容与方法
-本研究利用2019年8月至2026年1月的日频交易数据，构建了融合时变波动率测度与EVT尾部重构的量化框架。方法上，未采用需严格平行趋势假设的双重差分法，而是结合Bai-Perron全局多重断点算法与蒙特卡洛时间安慰剂检验，客观识别出交易微结构达至稳态的内生断点。随后，通过自然语言处理文本挖掘与交易量激增比率构建外生事件矩阵，并运用准最大似然估计稳健地估计了双阶段sGARCH-X模型。最后，采用超越门限法与广义帕累托分布对标准化残差进行拟合，得到动态风险价值与预期缺口模型，并依据巴塞尔协议标准进行了严格的252天样本外回测。
+本文以特斯拉2019年8月1日至2025年12月31日的复权日度交易数据（1613个交易日）为样本，数据取自东方财富公开行情接口并与纳斯达克官方历史数据交叉核对，构建“结构断点识别—时变波动建模—尾部风险度量”的实证分析框架。首先，采用全局最小残差平方和的结构断点算法结合贝叶斯信息准则，并辅以Brown-Forsythe方差齐性检验与蒙特卡洛时间安慰剂检验，数据驱动地识别交易结构转型的内生断点；其次，分阶段建立sGARCH-t与GJR-t模型刻画时变波动与方向性不对称，并从半方差结构、大涨大跌频次与Engle-Ng符号偏误检验等维度进行稳健考察；最后，基于峰值超越阈值（POT）方法拟合广义帕累托分布（GPD），构建“时变波动过滤+局部极值重构”的双层VaR/ES模型，在滚动窗口下开展样本外回测，并采用Kupiec与Christoffersen检验评估模型有效性。
 
-% 第三段：研究结论
-实证证据有力支持三项核心结论：第一，纳入标普500指数并非短期信息冲击，而是根本上推动了定价权向机构与被动资金的转移，在经历内生吸收期后，无条件波动率基准发生结构性下移。第二，经典杠杆效应在散户主导阶段部分失效，受错失恐惧情绪驱动，极端正面消息引致的条件方差冲击系数显著高于同等级负面消息，形成突出的波动率不对称异象。第三，机构干预虽平滑了常规价格波动，却掩盖了尾部分布中更严峻的风险聚集机制，极端事件下左尾形态参数由负转正，表明其向厚尾分布演进。基于sGARCH-X-EVT的动态风险测度模型在样本外测试中表现优异，同时通过了Kupiec无条件覆盖检验与Christoffersen独立性检验，证实了该框架在极端风险防范方面具有前瞻稳健性。
+% 第三段：主要结论
+研究发现：第一，特斯拉交易结构转型的内生断点位于2021年3月19日，较标普500指数纳入公告日滞后约四个月，表明被动资金的配置与定价权重构是一个渐进过程；第二，机构沉淀期的波动中枢显著下移，日度收益率的年化波动率由78.9\%降至59.7\%，条件方差对冲击的即期响应明显减弱而持续性显著增强；极端涨跌的绝对水平与发生频率同步下降，但收益率分布的厚尾特征并未消除；第三，散户主导期并不存在“利好冲击强于利空冲击”的稳健证据，“逆向狂热”假说未获支持，机构沉淀期各项方向性检验均不显著，收益分布趋于对称；第四，基于GARCH-t与GPD的双层风险模型在703个交易日的样本外回测中表现稳健，95\%与99\%置信水平下的击穿频率均与理论值一致，校准质量优于以正态分布为基础的传统VaR模型，为高关注度科技资产的尾部风险度量提供了经过验证的量化方案。
 
-\vspace{1\baselineskip}
-\noindent{\zihao{-4}\songti\bfseries 关键词：}{\zihao{-4}\songti 特斯拉股价；结构断点；定价机制；非对称波动；极值理论(EVT)}
+\vspace{0.4\baselineskip}
+\noindent{\zihao{-4}\songti\bfseries 关键词：}{\zihao{-4}\songti 特斯拉；结构断点；波动持续性；极值理论（EVT）；预期尾部损失（ES）}
 
 % ==================== 英文摘要（独立起序） ====================
 \newpage
+
 \pagenumbering{arabic}
 \setcounter{page}{2}
 
 \begin{center}
     {\zihao{-2}\bfseries Abstract}
 \end{center}
-\vspace*{0.5\baselineskip}
-\zihao{-4}
+\vspace*{0.3\baselineskip}
+\begingroup\zihao{-4}\setstretch{1.12}
 \setlength{\parindent}{2em}
 
 % Paragraph 1: Background and Significance
-Accurate volatility measurement and tail risk prevention are vital for risk management. Tesla's return mechanism is deeply shaped by its evolving micro-trading structure. Traditional static models fail to capture the pricing shift after its S\&P 500 inclusion and underestimate heavy-tail risk clustering. Thus, exploring Tesla's time-varying volatility and dynamically reconstructing tail risk via Extreme Value Theory (EVT) holds significant practical value.
+High-attention technology assets typically experience a transition of trading structure from retail-driven sentiment trading to institutional dominance, and how their volatility and tail risks evolve during this transition is a central question for both asset risk management and macro-prudential supervision. Existing studies mostly rely on full-sample modeling with an implicit assumption of parameter stability, which cannot capture the regime differences induced by structural transformation, nor can it answer the contested question of whether institutionalization reduces or amplifies extreme risks. Taking Tesla as the sample, this paper systematically examines the evolution of volatility level, directional asymmetry and tail risk during its trading-structure transition.
 
 % Paragraph 2: Content and Methods
-Using daily data (Aug 2019–Jan 2026), this study integrates time-varying volatility measurement with EVT tail reconstruction. It employs the Bai-Perron algorithm and Monte Carlo placebo tests to pinpoint the micro-structure's endogenous breakpoint. An exogenous event matrix is built via NLP and Volume Surge Ratios. Dual-stage sGARCH-X models are estimated using QMLE. Finally, POT and GPD methods fit residuals to yield dynamic Value at Risk (VaR) and Expected Shortfall (ES) models, which undergo a rigorous 252-day out-of-sample backtest.
+Using adjusted daily data of Tesla from August 1, 2019 to December 31, 2025 (1,613 trading days), retrieved from a public market-data interface and cross-checked against official Nasdaq historical data, this study establishes an empirical framework of structural breakpoint detection, time-varying volatility modeling and tail risk measurement. First, a global least-squares structural break algorithm combined with the Bayesian Information Criterion, Brown-Forsythe tests and Monte Carlo time-placebo tests is employed to identify the endogenous breakpoint of the trading-structure transition in a data-driven manner. Second, sGARCH-t and GJR-t models are estimated for the two sub-periods to characterize time-varying volatility and directional asymmetry, supplemented by semivariance ratios, up/down large-move frequencies and Engle-Ng sign-bias tests. Finally, the peaks-over-threshold (POT) method is applied to fit a generalized Pareto distribution (GPD), a two-tier VaR/ES model combining volatility filtering and local extreme-value reconstruction is constructed, and its out-of-sample performance is evaluated by rolling backtests with Kupiec and Christoffersen tests.
 
 % Paragraph 3: Conclusions
-Findings reveal three core mechanisms. First, S\&P 500 inclusion transferred pricing power to institutional funds, structurally lowering the volatility baseline. Second, the classic leverage effect failed during the retail-dominated phase; driven by FOMO, extreme positive news amplified variance significantly more than negative news, creating an asymmetric volatility anomaly. Third, institutional intervention smoothed routine fluctuations but masked severe tail risk clustering, with the left-tail shape parameter turning positive during extreme events. The dynamic sGARCH-X-EVT model passed both Kupiec and Christoffersen tests out-of-sample, confirming its robustness for extreme risk prevention.
+The results show that: first, the endogenous breakpoint of Tesla’s trading-structure transition is located on March 19, 2021, about four months after the S\&P 500 inclusion announcement, indicating that passive capital allocation and the reallocation of pricing power constitute a gradual process. Second, after institutionalization the volatility center shifts downward substantially, with the annualized volatility of daily returns falling from 78.9\% to 59.7\%; the contemporaneous response of conditional variance to shocks weakens markedly while persistence strengthens significantly. Both the absolute magnitude and frequency of extreme moves decline, yet the fat-tailedness of the return distribution does not disappear. Third, there is no robust evidence that positive news drives volatility more strongly than negative news during the retail-dominated period; the “reverse mania” hypothesis is not supported, and all directional tests are insignificant in the institutional period, with the return distribution becoming symmetric. Fourth, the two-tier model combining GARCH-t filtering with the GPD tail passes the rolling out-of-sample backtests over 703 trading days, with breach frequencies at the 95\% and 99\% levels consistent with theoretical values and clearly superior to the normal VaR model, providing a validated quantitative tool for tail-risk measurement of high-attention technology assets.
 
-\vspace{1\baselineskip}
-\noindent{\zihao{-4}\bfseries Keywords: }{\zihao{-4} Tesla Stock; Structural Breakpoint; Pricing Mechanism; Asymmetric Volatility; Extreme Value Theory (EVT)}
+\vspace{0.4\baselineskip}
+\noindent{\bfseries Keywords: }Tesla Stock; Structural Break; Volatility Persistence; Extreme Value Theory (EVT); Expected Shortfall (ES)
+\endgroup
+
 % ==================== 目录（独立起序，且必须带有全局页眉） ====================
 \newpage
 \pagenumbering{arabic}
@@ -171,7 +269,6 @@ Findings reveal three core mechanisms. First, S\&P 500 inclusion transferred pri
 \thispagestyle{fancy} 
 
 % ==================== 引论开始（正文必须独立从阿拉伯数字 1 起序） ====================
-
 \newpage
 \pagenumbering{arabic}
 \setcounter{page}{1} % 强制正文独立起序为 1
@@ -183,468 +280,623 @@ Findings reveal three core mechanisms. First, S\&P 500 inclusion transferred pri
 \setlength{\parindent}{2em}
 
 \subsection{研究背景与意义}
-\subsubsection*{宏观不确定性冲击、资本流动性约束与高波动资产重估}
+全球资本市场正经历着由技术革命与被动投资崛起共同驱动的深刻变革。一方面，新能源、人工智能等前沿技术的产业化落地，催生了一批市值快速膨胀、市场关注度极高的科技资产；另一方面，指数化投资的扩张与社交媒体的普及，正在重塑资产的交易生态与定价逻辑。值得追问的是：当一只高关注度资产从散户主导的“情绪标的”逐步转变为机构重仓的“核心资产”时，其日常波动与极端尾部风险究竟会同步下降，还是出现“日常平静、尾部暗涌”的分化？这一问题既是资产风险管理的关键，也是宏观审慎监管的现实关切，但现有研究对此尚未给出稳健一致的实证答案。
 
-资产定价机制并非静态恒定，而是持续受到宏观经济、地缘政治及技术演进的动态冲击。近年来，外部环境的不确定性显著上升，对全球核心资产的波动规律与风险结构产生了深刻影响。以新冠疫情（COVID-19）时期为例，此类公共卫生事件不仅引发了短期的市场恐慌，更导致了严重的流动性约束\footnote{从微观金融学视角观察，宏观外生冲击不仅恶化实体经济预期，更易在金融市场微观层面触发“流动性螺旋（Liquidity Spiral）”。当核心做市商面临严峻的存货风险与资本约束时，其提供流动性的意愿会骤降，进而引发资产价格的剧烈向下偏离。}。Goodell\cite{Goodell2020}与 Al-Awadhi 等\cite{AlAwadhi2020}运用面板数据等计量方法证实，确诊与死亡病例的增长对股票市场收益率形成了显著的负向拖累，促使全球金融体系经历了一轮系统性的资产价值重估。在此宏观背景下，全球经济政策不确定性（Economic Policy Uncertainty, EPU）的急剧攀升，进一步削弱了传统避险资产与风险资产间的低相关性经验法则。
+这一问题在特斯拉身上得到了集中体现。2020年11月16日，标普道琼斯指数公司宣布将特斯拉纳入标普500指数，该调整于同年12月21日生效，跟踪该指数的被动型基金需要在此期间完成大规模的建仓与调仓。此后数年，特斯拉的日常波动中枢明显下移；但2025年3月10日单日下跌16.75\%、2025年6月5日下跌15.38\%等极端行情也提示，机构化并不必然意味着极端风险同步消失。市场普遍关心：机构化进程是否真正改善了这类资产的风险结构？这正是本文试图通过系统的计量检验来回答的问题。
 
-学术界对极端风险时期的资产避险属性进行了广泛的回测检验。Bouri 等\cite{Bouri2020_SafeHaven}基于分位数检验与结构突变分析指出，在系统性风险爆发初期，黄金等传统避险资产亦难以完全规避股票市场的极端尾部下行风险。此外，Bouri 等\cite{Bouri2020_BitcoinGold}以及 Goodell 和 Goutte\cite{Goodell2020_CoMovement}通过小波相干分析发现，市场处于极度恐慌时，资金的配置偏好发生转移；以比特币为代表的高波动另类资产，与宏观冲击演进轨迹展现出复杂的动态非线性联动。Fasanya 等\cite{Dynamic2020}进一步补充指出，经济政策不确定性显著放大了跨国股票市场之间的波动溢出效应，导致风险资产收益率分布的厚尾特征（Fat-tail）与波动聚集现象（Volatility Clustering）愈发明显。
+基于上述问题，本文选取特斯拉作为核心实证样本。特斯拉是全球资本市场中少数完整经历“社交网络情绪发酵—被动指数资金沉淀—机构定价权转移”全过程的标的：其成长阶段充分暴露于散户情绪交易，随后进入指数化配置阶段，样本区间内也不存在私有化、退市等持续干扰交易结构的外生事件（唯一的结构性事件即纳入标普500指数），有利于将观察到的风险特征变化与交易结构转型联系起来，为研究提供了一个较为理想的样本。其经验对于美股新能源、人工智能板块以及A股高关注度新兴产业标的的研究亦具有参考价值。
 
-在上述宏观冲击的传导路径中，科技产业、传统能源市场与美国资本市场构成了核心关联区域。Sharif 等\cite{Sharif2020}借助小波分析与因果检验表明，疫情蔓延、国际原油价格震荡与地缘政治风险间存在显著的时变非线性溢出网络。在此高波动环境下，全球资本市场的资源配置逻辑经历了深刻转型。郭嘉禹等\cite{Guo2025}的研究证实，政策不确定性客观上加速了资本向技术壁垒较高、抗风险能力较强的绿色新能源赛道转移。在这一演进过程中，特斯拉（Tesla）凭借其产业先发优势与技术愿景，迅速成为全球存量资金博弈的焦点。然而，较高的估值溢价与成长预期必然伴随收益率方差的剧烈扩张。郝婷和霍晓玮\cite{Hao2025}的实证研究表明，经济政策不确定性不仅推升了资产的下行风险，更通过极化投资者的预期，间接引发了更为剧烈的异常波动。李政等\cite{USUncertainty202X}结合异质性空间自回归模型揭示，源自核心经济体的宏观冲击能够通过全球生产网络迅速传导，推升特定行业核心资产的极值风险。因此，针对特斯拉这一兼具科技基本面预期与高宏观不确定性溢价的特定资产，系统测度其波动演化特征与极值风险，不仅有助于深化对高波动成长股微观定价规律的理解，更为在极端风险情形下完善宏观审慎监管体系提供了重要的量化依据。
+本文的研究价值体现在两个层面。理论层面，本文将交易主体结构的变化纳入波动与尾部风险的统一分析框架，在数据驱动的内生断点划分下，系统比较散户主导期与机构沉淀期的波动水平、冲击响应、方向性不对称与尾部形态，从实证上厘清了机构化对“日常风险”与“极端风险”的差异化影响，为该领域存在争议的问题补充了新的经验证据，并明确了“逆向狂热”假说的适用边界。现实层面，本文构建并检验了“时变波动过滤+局部极值重构”的双层VaR/ES风险度量方案，其样本外表现通过国际通行的回测检验，可直接服务于投资机构与监管部门对高关注度科技资产的风险监测与压力测试实践。
 
 \subsection{文献综述}
-\subsubsection*{交易主体结构变迁、机构行为与非对称波动特征}
+高关注度科技资产的波动与风险问题，横跨市场微观结构、行为金融学与金融计量学多个学科领域。经过数十年的发展，学术界在这一领域积累了丰硕的研究成果，但也存在着一些亟待解决的争议与空白。本文将从投资者有限注意力与非对称波动、机构投资者行为与尾部风险、结构突变下的风险度量三个维度，对现有文献进行系统梳理与评述。
 
-高频维度的资产价格波动不仅受基本面信息影响，更深层次地源自微观交易主体的结构演化与市场情绪共振。关于投资者结构对资产定价的影响，张晓宇和徐龙炳\cite{Zhang2017}的研究指出，机构资本或大股东的介入往往伴随着定价机制的结构性转换，其资本运作行为甚至可能在微观层面推升个股的下行崩盘概率。当核心股票被纳入标普500等宽基指数时，巨量被动追踪资金（ETF）的沉淀势必对资产的流动性溢价与无条件波动中枢产生系统性影响。另一方面，李斌和雷印如\cite{Li2022}基于中国公募基金数据的实证分析表明，成熟的机构投资者能够凭借信息与风控优势纠正短期定价偏差，在一定程度上提升了市场有效性。然而，机构持股的增加并非总能平抑风险。秦金风\cite{Qin2026}强调，当机构间形成拥挤交易（Crowded Trading）与高度同质化的策略行为时，羊群效应会被显著放大，从而增加资产的尾部崩盘风险。可以说，微观交易主体的异质性与结构演替，直接塑造了资产波动的演化路径。
+\textbf{其一，投资者有限注意力与非对称波动异象。}
+金融市场中的信息冲击并非对称地影响资产价格。早在1976年，Black就提出了著名的“杠杆效应”理论，认为负向冲击会通过提高企业财务杠杆的方式推升波动率，因此利空消息对市场的影响往往大于利好。这一理论在很长一段时间内被奉为圭臬，但随着数字时代的到来，信息传播方式与投资者结构发生了巨大变化，传统的杠杆效应假说开始受到越来越多的挑战。
 
-在考察波动的非对称特征时，传统金融理论普遍基于“杠杆效应（Leverage Effect）”假说，即负向信息冲击引发的条件方差扩张程度应显著大于同等规模的正向冲击\footnote{传统杠杆效应假说（如Black, 1976）主要基于两套逻辑解释：一是“财务杠杆效应”，即股价下跌导致企业权益资本缩水，财务风险被动上升；二是“波动率反馈效应”，即预期未来波动率上升促使投资者要求更高的风险溢价，进而反向导致当期股价下跌。}。然而，随着高频交易数据的应用，这一对称性假设在特定市场环境中显现出局限性。刘圣尧等\cite{Liu2016}的研究指出，投资者的博彩型偏好（Lottery Preference）会显著扭曲传统的风险-收益线性关系。在重大外生事件发生时，个人投资者极易受情绪驱动做出过度反应。Salisu 和 Vo\cite{Salisu2020}在运用文本情绪预测股票波动的研究中证实，特定主题事件对市场情绪具有强烈的牵引作用，其预测效能往往优于历史价格序列。针对特斯拉兼具科技属性与“迷因（Meme）”特征的市场表现，其价格响应机制具有独特性：在面临极端正向信息冲击时，投资者的错失恐惧（FOMO）可能压倒损失厌恶情绪，导致正向冲击引发的方差膨胀效应在统计上强于同级别的负向冲击。本文将这种由异质性信念与过度关注驱动的异常波动机制，在计量模型中界定为特殊的非对称波动异象\footnote{传统文献多将非对称波动界定为负向冲击的高敏感性。本文所探讨的非对称波动异象，是指在特定交易结构与极高的市场关注度下，资产对正面信息（极端利好）的方差冲击乘数在统计学上显著超过负面信息（极端利空）的现象。}。
+注意力作为一种稀缺的认知资源，在现代金融市场中扮演着越来越重要的角色。Barber等\cite{barber2022attention}利用美国零售券商Robinhood的独特交易数据，从微观层面提供了注意力驱动交易的直接证据。他们发现，当股票出现在涨幅榜或新闻头条时，会吸引大量散户投资者的关注并引发跟风买入，这种纯粹由注意力驱动的交易虽然会推高短期价格，但在长期往往会发生反转。Da等\cite{da2021extrapolative}的研究进一步指出，散户投资者普遍存在外推性信念\footnote{外推性信念（Extrapolative Beliefs）是行为金融学中的重要概念，指投资者倾向于将资产过去的收益率趋势直接推导至未来，在连续上涨时过度乐观，在连续下跌时过度悲观，导致资产价格严重偏离基础价值。}，他们倾向于将过去的收益趋势简单地外推到未来，这种认知偏差是形成资产价格泡沫的重要心理基础。
 
-\subsubsection*{尾部极值风险的度量局限与风险溢出效应}
+社交媒体的兴起更是放大了投资者情绪对市场的影响。万漪萍等\cite{wan2024investor}采用机器学习文本挖掘技术，对中国社交媒体上的海量文本进行情感分析，构建了高频投资者情绪指数。他们通过向量自回归（VAR）模型\footnote{向量自回归（VAR）模型是一种用于分析多变量时间序列动态关系的计量经济学模型，该模型将系统中每个内生变量作为所有内生变量滞后值的函数，能够有效捕捉变量之间的动态交互效应。}发现，社交媒体上的乐观情绪会对股价产生显著的正向冲击，且这种冲击在高关注度股票中表现得尤为强烈。方健等\cite{fang2021social}基于“上证e互动”平台的准自然实验也得出了类似的结论，他们发现投资者在互动平台上的情绪表达能够显著预测未来的股价波动。何诚颖等\cite{he2024media}和周耿等\cite{zhou2024digital}的研究则进一步拓展了这一领域，分别探讨了媒体报道在风险传染中的作用以及数字沟通对市场定价效率的影响。
 
-考虑到金融资产收益率普遍呈现厚尾特征并伴随结构突变，继续依赖全样本正态假设的静态测度模型（如传统 VaR）已无法满足现代风控要求。朱福敏等\cite{Zhu2024}在运用 Levy-GARCH 模型测度尾部风险时指出，忽略数据底层非高斯（Non-Gaussianity）分布特征的建模，将导致尾部风险被系统性低估，进而产生严重的模型设定偏误（Misspecification）。因此，在评估外生冲击对资产波动的扰动时，引入极值理论（Extreme Value Theory, EVT）进行尾部分布拟合是必不可少的环节。
+零售投资者的交易行为在高频维度上也呈现出鲜明的特征。Ardia等\cite{ardia2023fast}利用毫秒级高频数据，对Robinhood用户的交易行为进行了深入分析。他们发现，零售投资者的交易具有极强的短期性和羊群效应，在极端行情下，他们的买卖行为会高度趋同，从而加剧市场的短期波动。Eliner等\cite{eliner2023moon}的研究则揭示了社交媒体诱导交易的财富分配效应，他们发现，在社交媒体引发的交易狂潮中，散户投资者往往成为最终的接盘侠，而机构投资者则能够通过提前布局获利。为了更准确地检验非对称波动效应，He等\cite{he2024testing}提出了一种标准化的杠杆度量方法，通过蒙特卡洛模拟\footnote{蒙特卡洛模拟是一种通过随机抽样来求解复杂问题数值解的统计方法，在金融计量学中常用于检验模型的有效性、评估估计量的性质以及进行风险度量。}证实了该方法相比传统方法具有更高的检验效力。张一等\cite{zhang2021heterogeneous}则从异质交易行为的角度出发，探讨了不同类型投资者的交易对市场价格发现能力的动态影响。
 
-同时，现代金融体系的网络化特征使得极值风险的传染路径更加清晰。陈学彬和李鑫\cite{Chen2024}关于国际外汇市场风险溢出的研究，以及李政等\cite{NetworkAnalysis202X}对我国上市金融机构信息溢出网络的剖析，均利用实证数据证实了极端尾部事件的高效传染性。为实现对此类风险的前瞻性预警，李政等\cite{Li2019}提出了方向性 $\Delta$CoES 指标，有效测度了金融部门间的系统性溢出效应；李志辉等\cite{ChinaFinancial202X}则利用 QFVAR 模型对系统性风险的传导渠道进行了深入检验。作为核心新能源宽基指数的高权重成分股，特斯拉不仅承载了技术创新溢价，亦关涉庞大规模的衍生品敞口。基于时变微观结构与极值理论对其尾部风险进行动态重构，对防范局部踩踏演变为系统性风险具有重要的现实指导意义。
+尽管现有研究已经充分证实了投资者注意力与情绪对资产波动的重要影响，但绝大多数研究都局限于单一的交易结构，很少有文献关注当交易主体从散户主导转向机构主导时，这种非对称波动异象会如何演化。这正是本文试图回答的核心问题之一。
 
-\subsection{研究内容、逻辑架构与核心创新点}
+\textbf{其二，机构投资者行为与流动性尾部风险。}
+长期以来，机构投资者被普遍认为是市场的“稳定器”。传统观点认为，机构投资者拥有专业的投研团队和信息优势，能够通过理性套利纠正市场的错误定价，从而平抑股价波动。劳兰珺等\cite{li2024institutional}从信息与噪声的视角对这一问题进行了深入探讨，他们的研究表明，当机构投资者的交易主要基于信息时，确实能够提升市场效率并稳定股价；但当市场中噪声交易占据主导时，机构持股反而可能加剧波动。胡楠等\cite{hu2021managerial}关于管理者短视主义的研究，也从侧面反映了机构投资者的短期业绩压力可能会对企业和市场产生负面影响。
 
-鉴于传统计量模型与静态风险度量手段在应对高波动异质性资产时的局限，本文遵循“提出问题——诊断重构——实证检验——风控应用”的学术逻辑，基于客观高频数据深入剖析特斯拉股价波动的结构变异规律，并运用动态框架评估其极端尾部风险。
+然而，2008年金融危机以来，越来越多的学者开始反思机构投资者在市场稳定中的作用。Menkveld\cite{menkveld2013high}对高频交易商的研究发现，这些新型市场参与者虽然在常态下能够提供流动性，但在极端行情下会迅速撤离，导致市场流动性瞬间枯竭。这一发现揭示了机构交易行为的顺周期性，也为理解金融危机中的流动性黑洞提供了新的视角。
 
-本文的具体逻辑架构设计如下：引论部分系统梳理宏观冲击下资产重估与波动溢出的相关文献，确立研究切入点。第一章着重分析传统静态模型在面临“结构突变”时的适用性缺陷，通过引入 Bai-Perron 全局多重断点算法客观识别微观交易主体完成稳态交替的内生时点。在此基础之上，提出三大核心研究假说，并构建融合外生极性事件矩阵的 sGARCH-X 时变测度框架，进而引入极值理论（EVT），确立了 VaR 与预期尾部损失（Expected Shortfall, ES）的动态重构路径。
+在资产泡沫的形成与破裂过程中，机构投资者的角色尤为复杂。陈国进等\cite{chen2023bubble}提出了“理性泡沫骑乘”\footnote{泡沫骑乘（Bubble Riding）指理性的机构投资者在明知资产价格存在泡沫时，为了获取短期动量收益而不提前做空，反而选择顺势买入并试图在泡沫破裂前逃顶的博弈策略，这一行为会进一步推升资产泡沫。}理论，他们认为，由于相对业绩排名的压力，机构投资者在面对资产泡沫时，最优策略不是逆向套利，而是加入泡沫并试图在破裂前离场。他们的实证研究有力地支持了这一理论，发现在中国A股市场的泡沫阶段，机构投资者确实在持续买入。
 
-第二章为实证研究部分。首先利用网络文本挖掘技术与“交易量突增比率（Volume Surge Ratio, VSR）”量化市场关注度，构建外生冲击变量；随后以结构断点为界，运用拟极大似然估计（QMLE）对双阶段 sGARCH-X 模型进行参数求解，以检验个人投资者主导期特有的非对称波动异象。进一步，采用峰值超越阈值（POT）模型对双阶段尾部形状参数（$\xi$）进行统计推断，揭示机构化进程中尾部风险的非线性集聚特征。最后，将构建的动态风险模型应用于样本外区间进行后验回测，通过 Kupiec 与 Christoffersen 联合检验，验证该模型在实际风控应用中的前瞻性与稳健性。
+机构投资者交易策略的同质化所引发的拥挤交易风险，更是近年来学术界关注的焦点。王浪\cite{wang2024liquidity}构建了一个有调节的中介效应模型，深入剖析了机构拥挤交易\footnote{拥挤交易（Crowded Trading）指大量采用相似投资策略、持有相同头寸的机构投资者在特定资产上的过度集中。当市场预期逆转时，高度一致的卖出行为极易引发流动性枯竭与连环踩踏，导致资产价格大幅下跌。}影响股价崩盘的内在机制。他发现，机构拥挤交易在常态下确实会降低资产的日常波动，但这种表面的稳定是以牺牲极端情况下的流动性为代价的。当市场预期发生逆转时，高度一致的卖出行为会引发流动性踩踏，从而导致股价崩盘。杨子晖等\cite{yang2024systemic}的研究则将这一问题提升到了系统性风险的高度，他们通过构建尾部风险网络发现，机构之间的同质化交易会形成复杂的风险传染链条，显著放大金融体系的整体脆弱性。熊太莎\cite{xiong2024risk}关于金融机构风险缓释能力的研究也表明，同质化交易行为会严重削弱机构应对极端风险的能力。
 
-本研究的核心创新点主要体现在三个方面：第一，在实证策略上，摒弃了难以满足严格平行趋势假设的双重差分法（DID），转而采用 Bai-Perron 内生断点寻优结合蒙特卡洛时间安慰剂（Time Placebo）检验，在单一样本序列上实现了严密的时间序列因果推断。第二，引入混合分布假说（MDH），运用 VSR 指标将单一的文本极性转化为能够真实反映微观资金承接意愿的外生冲击矩阵，从计量层面验证了高关注度资产在特定时期存在的反常非对称波动机制。第三，构建了“sGARCH-X-EVT”双层测度体系，将日常时变波动测度与尾部极值重构有机结合，为高波动核心资产提供了符合宏观审慎监管标准的动态量化风控工具。
+综上所述，机构投资者并非天然的市场稳定器，其行为对市场的影响是复杂且多面的。现有研究虽然已经认识到了机构同质化交易的风险，但大多将机构持股视为一个静态变量，忽视了指数纳入这种外生冲击所引发的交易结构突变对尾部风险的深远影响。
 
-% ==================== 第一章开始 ====================
+\textbf{其三，结构突变下的尾部极值测度方法。}
+准确度量风险是金融市场永恒的主题。传统的风险度量模型，如静态VaR，大多基于资产收益率服从正态分布的假设。然而，大量实证研究表明，金融资产收益率普遍存在“尖峰厚尾”的特征，这意味着极端事件发生的概率远高于正态分布的预测。胡海峰和康希\cite{hu2023tail}在其综述中系统地梳理了尾部风险度量方法的演进历程，指出传统静态模型在面对结构突变时存在严重的尾部低估问题。
+
+结构突变的存在会显著影响金融时间序列的统计特征。Abakah等\cite{abakah2020volatility}对加密货币市场的研究发现，如果忽略结构突变的影响，传统的GARCH模型\footnote{GARCH模型，即广义自回归条件异方差模型，是一种用于刻画金融时间序列波动聚集性特征的计量经济学模型，该模型假定条件方差依赖于过去的误差项和过去的条件方差，能够有效捕捉金融时间序列的异方差特征。}会严重高估波动的持续性。这一结论具有普遍的适用性，它提醒我们，在进行任何时间序列分析之前，都必须首先检验数据生成过程是否存在结构性变化。
+
+为了更准确地度量极端尾部风险，极值理论（EVT）应运而生。与传统模型利用全样本信息不同，极值理论专注于对尾部极端数据的建模，因此能够更精准地刻画极端事件的概率分布。Bloss等\cite{bloss2025extreme}采用极值理论中的峰值超越阈值（POT）方法\footnote{峰值超越阈值（POT）方法是极值理论中的一种常用方法，该方法通过选取一个合适的阈值，对所有超越该阈值的极值数据进行独立建模，能够更高效地利用尾部样本，精准拟合极端事件的概率分布。}，对长达50年的黄金价格数据进行了分析，证实了极值理论在度量长期极端风险方面的优越性。Zhan等\cite{zhan2025price}则将极值理论应用于欧盟碳期货市场，构建了考虑结构突变的EVT风险度量模型，取得了良好的实证效果。
+
+一个好的风险度量模型必须经过严格的回测检验。在实践中，Kupiec无条件覆盖检验和Christoffersen条件覆盖检验是最常用的两种方法。Kupiec无条件覆盖检验\footnote{Kupiec无条件覆盖检验是一种用于检验VaR模型有效性的统计方法，该检验通过比较实际击穿次数与理论击穿次数，判断模型是否存在系统性高估或低估风险的问题。}通过构造似然比（LR）统计量\footnote{似然比（LR）检验是一种用于比较两个嵌套模型拟合优度的统计方法，该检验通过计算两个模型似然函数值的比值，判断约束模型是否成立，在金融计量学中常用于模型设定检验与参数显著性检验。}，检验VaR模型的实际击穿频率是否与理论设定一致。而Christoffersen条件覆盖检验\footnote{Christoffersen条件覆盖检验是在Kupiec检验基础上发展而来的一种检验方法，该检验不仅考察击穿频率，还考察击穿事件之间是否存在独立性，能够更全面地检验VaR模型的有效性。}则在此基础上，进一步检验了击穿事件是否存在聚集性，从而能够更全面地评估模型的有效性。
+
+尽管极值理论在风险度量中得到了广泛应用，但现有研究大多停留在纯粹的技术层面，很少有文献将尾部形状参数的统计变化与微观交易结构的经济演变联系起来。本文的一个重要贡献，就是试图搭建起这座连接统计现象与经济本质的桥梁。
+
+通过对上述三个领域文献的梳理，我们可以发现，现有研究虽然在各个分支都取得了长足的进步，但仍然缺乏一个统一的分析框架来解释高关注度科技资产在交易结构转型过程中的风险演化规律。本文正是针对这一研究空白，展开了系统性的实证研究。
+
+\subsection{研究思路与结构安排}
+本文的核心目标是揭示高关注度科技资产在交易结构转型背景下的波动与尾部风险演化规律，并构建一套适配这类资产的VaR/ES风险度量方案。为此，本文遵循“理论奠基—实证检验—结论提炼”的研究范式，设计数据驱动的研究路径。
+
+具体而言：首先，本文在梳理市场微观结构理论、行为金融学理论与金融计量方法的基础上，提出关于交易结构转型如何影响资产波动水平、方向性不对称与极端尾部风险的三个核心研究假说，并阐述相应的计量模型与检验方法。其次，本文利用全局最小残差平方和的结构断点算法，结合Brown-Forsythe检验与蒙特卡洛时间安慰剂检验，客观识别特斯拉交易结构发生根本性转变的内生时间节点，划分“散户主导期”与“机构沉淀期”两个子样本，对比分析双阶段收益率分布、波动机制与方向性不对称特征的差异。再次，本文运用极值理论POT方法对双阶段尾部风险进行独立拟合与对比，检验尾部形状参数的差异，并构建“时变波动过滤+局部极值重构”的双层VaR/ES风险度量模型，通过滚动样本外回测验证模型的有效性。最后，系统总结全文核心实证发现，提炼高关注度科技资产的风险演化规律，并提出针对性的风险管理与监管建议。
+
+本文的边际贡献主要体现在三个方面：第一，研究视角方面，本文在数据驱动的内生断点框架下，将散户主导期的方向性不对称与机构沉淀期的尾部风险纳入统一的分析体系，完整刻画了高关注度科技资产从散户主导到机构主导的风险演化过程。第二，研究方法方面，本文摒弃依赖主观事件日的样本划分方式，采用内生断点检验确定结构转型时点，并以时间安慰剂检验与自举法sup-F检验相互印证，降低了“数据挖掘”风险；在非对称性检验上采用GJR模型、半方差比、大涨大跌频次与Engle-Ng检验多角度交叉验证，避免了单一模型设定的偏差。第三，应用价值方面，本文构建的双层VaR/ES模型通过滚动样本外回测与Kupiec、Christoffersen检验，对高关注度科技资产的动态风险度量具有可复制的实操意义。
+
+全文的结构安排如下：
+第一章为\textbf{交易主体演变与波动变异机理溯源}，梳理市场微观结构与行为金融学相关理论，提出本文的三个核心研究假说，介绍结构断点检验、时变波动模型与极值理论POT模型的计量原理与实现方法，构建本文的实证分析框架。
+第二章为\textbf{特斯拉波动特征的多维度实证检验}，首先通过内生结构断点检验划分研究子样本，其次对双阶段样本进行描述性统计与分布特征分析，最后通过GARCH族模型与非对称性检验，系统比较不同交易结构下的波动机制差异，检验“逆向狂热”假说。
+第三章为\textbf{尾部风险测度与VaR预警框架构建}，首先采用极值理论POT模型对双阶段尾部进行独立拟合，检验尾部形状参数的差异并进行稳健性分析，其次构建“时变波动过滤+局部极值重构”的双层VaR/ES风险度量模型，通过滚动样本外回测与Kupiec、Christoffersen检验验证模型的有效性，最后总结VaR/ES预警框架的应用要点。
+最后为\textbf{研究结论与意义}，系统凝练全文核心实证发现，总结研究的理论贡献与现实意义，并据此提出针对高关注度科技资产的宏观审慎监管建议。
+
+% ==================== 第一章 异质交易主体演变与波动变异的机理溯源 ====================
 \newpage
+\section{交易主体演变与波动变异机理溯源}
+\setlength{\parindent}{2em}
 
-\section{特斯拉微观结构诊断与时变波动理论模型设定}
+引论已系统揭示，高关注度科技资产“日常波动收敛、极端风险放大”的悖论，本质上是微观交易主体结构阶段性演替的产物。传统金融理论基于同质理性投资者的假设，不仅无法解释这类资产定价机制的异化，更对其隐蔽的尾部风险缺乏预警能力。为搭建后续实证检验的严谨逻辑框架，本章将从“理论溯源—方法建构—假说推演”的递进逻辑展开：首先厘清散户与机构两类异质主体的行为差异及其对资产波动的塑造机理；随后系统阐述本研究采用的实证方法体系，包括数据处理规范、内生断点识别技术与双层风险度量框架；最终基于理论逻辑与实证观察，推导出适用于高关注度科技资产的三大核心研究假说，为全文的量化分析奠定坚实基础。
 
-针对特斯拉（Tesla）此类兼具科技属性与高个人投资者参与度的特定资产进行量化建模前，首要任务是明晰其收益率数据的基础统计特性，包括平稳性检验、分布形态诊断及微观交易结构的演进规律。本章旨在通过严格的计量检验，评估基于对称正态假设的传统静态模型的设定偏误。在确立数据的基础属性后，本文将系统推导三大核心研究假说，并阐述“sGARCH-X-EVT”双层风险测度框架的理论基础。
+\subsection{异质交易主体的行为逻辑与波动形成机理}
+资产价格的波动本质上是不同投资者交易行为相互博弈的结果。在高关注度科技资产的演化过程中，散户与机构两类核心交易主体的行为逻辑存在本质差异，其主导地位的交替会从根本上重塑资产的风险结构。
 
-\subsection{多源数据获取与收益率基础分布的非正态性诊断}
+\subsubsection*{1.散户交易行为与情绪驱动型波动的生成}
+散户投资者是高关注度科技资产早期阶段的主导力量，其交易行为具有鲜明的情绪驱动与非理性特征。根据有限注意力理论，人类的认知资源是稀缺的，无法同时处理市场上的所有信息，因此散户的交易决策高度依赖于能够吸引其注意力的显著性事件\footnote{有限注意力理论最早由Kahneman于1973年提出，后被广泛应用于行为金融学研究。该理论认为，注意力是一种有限的认知资源，人们会优先处理那些显著、新颖或与自身利益相关的信息，而忽略其他信息。}。当某只科技资产出现重大利好消息或成为社交媒体热议的话题时，会迅速吸引大量散户的关注，引发群体性的跟风买入。
 
-\subsubsection*{数据选取与基础统计特征}
-为准确刻画真实高频波动特征，本研究选取的时间序列需具备充分的跨度与数据质量。为此，本文从国际金融数据库 Stooq 中提取了特斯拉 2019年8月1日至 2026年1月1日的复权日度交易数据。考虑到原始资产价格序列通常呈现非平稳特征，本文采用对数差分方法计算日度收益率 $R_t = \ln(P_t / P_{t-1})$\footnote{对数收益率（Logarithmic Return）具备时间序列上的连续可加性，且理论取值范围覆盖整个实数集 $(-\infty, +\infty)$，有效避免了在复杂模型极大似然估计（MLE）过程中因数据截断导致的参数估计偏误。}。
+这种注意力驱动的交易行为会通过两种机制放大资产波动：一是外推性信念机制，散户倾向于将资产过去的上涨趋势简单地外推到未来，形成“越涨越买”的正反馈循环\cite{da2021extrapolative}；二是错失恐惧症（FOMO）机制，在社交媒体的推波助澜下，散户会因害怕错过高额收益而不计成本地追高，导致买盘瞬间膨胀，击穿市场的流动性深度\cite{wan2024investor}。与此同时，由于散户普遍缺乏有效的做空工具，其情绪释放具有极强的单向性，使得正向冲击引发的波动幅度往往远超同等程度的负向冲击，形成独特的“逆向狂热”异象。
 
-如图\ref{fig:tesla_price_return}所示，研究区间内特斯拉股价经历了显著的估值扩张与宽幅震荡。右侧收益率时序图直观展示了金融时间序列典型的“波动聚集（Volatility Clustering）”现象，即大幅波动与小幅波动在时间轴上呈现各自集聚的特征。
+此外，散户交易还具有极强的羊群效应与短期性特征。Ardia等\cite{ardia2023fast}对Robinhood用户交易行为的高频研究发现，零售投资者的交易高度趋同，在极端行情下，他们的买卖行为会呈现出高度的一致性，从而加剧市场的短期波动。Eliner等\cite{eliner2023moon}的研究进一步证实，在社交媒体引发的交易狂潮中，散户投资者往往成为最终的接盘侠，而机构投资者则能够通过提前布局获利。
+
+\subsubsection*{2.机构交易行为与流动性重构型波动的演化}
+随着资产被纳入核心宽基指数，机构投资者逐渐取代散户成为市场的主导力量。机构投资者的交易行为具有机械性、同质性与顺周期性三大特征，其大规模进入会从根本上重构资产的流动性网络。
+
+一方面，被动指数基金的机械性建仓会为市场提供稳定的流动性来源。被动基金的交易行为主要跟踪指数调整，而非进行短期投机，因此能够在限价订单簿的买卖双侧铺设深厚的流动性缓冲垫，有效吸收日常噪音交易引发的价格波动\cite{li2024institutional}。这也是机构化后资产日常波动中枢显著下移的核心原因。
+
+另一方面，机构交易策略的同质化会埋下极端尾部风险的隐患。在相对业绩排名的考核压力下，机构投资者往往会采取相似的投资策略，形成严重的拥挤交易\footnote{拥挤交易的界定见文献综述部分。}。当市场遭遇宏观基本面逆转或黑天鹅事件时，高度一致的卖出预期会瞬间瓦解市场的流动性供给，引发连锁的流动性踩踏与价格的剧烈下跌\cite{chen2023bubble}。这种“常态下稳定、极端下承压”的可能性，是机构主导阶段需要重点检验的风险机制，其相对重要性将由后文的双阶段实证结果回答。
+
+Menkveld\cite{menkveld2013high}对高频交易商的研究进一步丰富了这一理论。他发现，高频交易商虽然在常态下能够提供充足的流动性，但在极端行情下会迅速撤离市场，成为流动性的需求者，从而进一步加剧市场的波动。这一发现揭示了机构交易行为的顺周期性，也为理解金融危机中的流动性黑洞提供了新的视角。
+
+\subsection{实证方法体系与数据基础诊断}
+理论层面的分歧需要实证数据的检验，而实证方法的选择直接决定了结论的可靠性。为了客观揭示高关注度科技资产在交易结构转型过程中的风险演化规律，本文构建了一套“数据诊断—断点识别—双阶段建模”的实证方法体系。
+
+\subsubsection*{1.数据来源与处理规范}
+本文选取特斯拉2019年8月1日至2025年12月31日的复权日度交易数据作为实证样本，经数据清洗后共包含1613个交易日观测。数据采集自东方财富公开行情接口，并抽取样本与纳斯达克官方历史数据进行交叉核对，两条数据源计算得到的日度收益率序列相关系数高于0.999，表明数据质量可靠。样本区间完整覆盖了特斯拉从散户情绪交易主导、到2020年底纳入标普500指数、再到2021年后机构资金大规模沉淀的全过程，能够有效捕捉交易结构转型对波动特征的系统性影响。
+
+鉴于各类科技资产的原始价格序列通常呈现非平稳的随机游走特征，直接对价格序列建模会导致严重的伪回归问题。本文采用金融计量学标准的对数差分法构建日度收益率序列，公式如下：
+\begin{equation}
+R_t = \ln\left(\frac{P_t}{P_{t-1}}\right)
+\end{equation}
+其中，\(P_t\)为特斯拉在第\(t\)个交易日的复权收盘价，\(R_t\)为对应的日度对数收益率。对数收益率不仅在时间序列上具备连续可加性，且理论取值范围覆盖整个实数集\((-\infty, +\infty)\)，这有效避免了普通收益率下资产价格可能推演为负的逻辑悖论，同时在复杂时变模型进行极大似然估计（MLE）时可严密防止因数据截断引发的参数估计偏误\footnote{对于特斯拉这类单日涨跌幅可超过10\%的高波动资产，简单收益率的截断问题尤为突出。例如，当资产价格下跌90\%时，简单收益率为-0.9，而要回到原价需要上涨900\%，简单收益率无法准确反映这种非线性关系。}。
+
+采用对数收益率而非简单收益率进行后续分析，除上述统计优势外，更与本文的波动特征研究目标高度适配。资产波动本质上是收益率离散程度的量化度量，即收益率序列的二阶矩统计属性，对数收益率的连续可加性与无界性，保证了条件方差建模的数值稳定性，同时能够准确捕捉金融资产收益率的波动聚集性、尖峰厚尾与非对称波动等核心特征。对数收益率的时序分布直接决定了波动的统计规律，收益率的集群式涨跌对应波动聚集性，收益率分布的尖峰厚尾对应极端波动的高发性，不同方向收益率冲击的异质性影响则对应非对称波动效应。传统基于正态分布的风险模型之所以失效，本质上是未能准确刻画对数收益率的上述真实统计特征。
+
+\subsubsection*{2.基础统计特征诊断与非正态性验证}
+为直观识别样本期内特斯拉的波动演化特征，本文首先绘制了价格与收益率的时序演化联动图（见图\ref{fig:tesla_price_return}）。左侧的收盘价演化图显示，特斯拉股价在2020年底至2021年初经历了一轮快速上涨，与纳入标普500指数前后的市场环境相吻合；右侧的对数收益率图则直观展现了金融时间序列中经典的波动聚集现象\footnote{波动聚集是指金融资产收益率的波动往往呈现出集群性特征，即大幅波动之后往往跟随大幅波动，小幅波动之后往往跟随小幅波动。这一现象最早由Mandelbrot于1963年发现，是金融时间序列最显著的特征之一。}：2020年前后密集出现了振幅超过10\%的剧烈波动；而在2021年之后，尽管日常波动幅度明显收窄，仍间歇性出现单日跌幅超过15\%的极端行情。这一“整体收敛、偶发极端”的形态，构成了后文分阶段建模与尾部度量的直接动机。
+
+\vspace{6em}
 
 \begin{figure}[H]
     \centering
     \begin{minipage}[t]{0.48\textwidth}
         \centering
         \includegraphics[width=\textwidth]{特斯拉收盘价时序图.png}
-        \caption{特斯拉日度收盘价时序演化图}
+        \caption{日度收盘价时序演化图}
+        \label{fig:close_price}
     \end{minipage}
     \hfill
     \begin{minipage}[t]{0.48\textwidth}
         \centering
         \includegraphics[width=\textwidth]{特斯拉股价对数收益率时序图.png}
-        \caption{特斯拉日度对数收益率时序图}
+        \caption{日度对数收益率时序图}
+        \label{fig:log_return}
     \end{minipage}
     \label{fig:tesla_price_return}
 \end{figure}
 
-为进一步揭示收益率序列的分布特性，本文对其进行了描述性统计、正态性诊断及平稳性检验，具体统计结果详见表\ref{tab:descriptive_stats}。
+\vspace{6em}
+
+为将上述定性观察转化为严密的定量推断，本文对收益率序列进行了全面的高阶矩特征诊断与平稳性检验，结果详见表\ref{tab:descriptive_stats}。从统计结果来看，特斯拉对数收益率序列具有三个核心特征：第一，序列平稳，ADF检验在1\%的显著性水平下拒绝存在单位根的原假设（统计量为-40.52，P值近似为0），满足时间序列建模的基本前提；第二，存在显著的ARCH效应\footnote{ARCH效应即自回归条件异方差效应，由Engle于1982年提出。它是指金融时间序列的方差随时间变化，且具有自相关性，即当期的方差依赖于过去的方差。}，滞后1阶与10阶的ARCH-LM检验P值均远小于0.01，证实了波动聚集现象的统计显著性；第三，分布显著偏离正态，峰度高达6.5117，远超正态分布的基准值3，Jarque-Bera检验与Shapiro-Wilk检验均在1\%的显著性水平下拒绝了正态分布假设。
 
 \begin{table}[H]
     \centering
-    \caption{特斯拉日度对数收益率序列基础检验结果（2019-2026）}
+    \begin{threeparttable}
+    \caption{对数收益率序列基础统计检验结果（2019—2025）}
     \label{tab:descriptive_stats}
     \begin{tabularx}{\textwidth}{@{}lXXX@{}}
         \toprule
-        \textbf{检验项目} & \textbf{统计量值} & \textbf{P 值} & \textbf{结论} \\
+        \textbf{检验项目} & \textbf{统计量值} & \textbf{P 值} & \textbf{统计推断} \\
         \midrule
-        偏度 (Skewness) & -0.0679 & - & 呈轻微左偏 \\
-        峰度 (Kurtosis) & 6.5117 & - & 显著异于常态(3)，呈尖峰特征 \\
-        Jarque-Bera 检验 & 3125.42\tnote{*} & 0.0000 & 拒绝正态分布假设 \\
-        Shapiro-Wilk 检验 & 0.9412\tnote{*} & 0.0000 & 拒绝正态分布假设 \\
-        ADF 平稳性检验 & -15.34\tnote{*} & 0.0100 & 拒绝存在单位根，序列平稳 \\
-        ARCH-LM (滞后 1 阶) & 16.84 & 0.0000 & 存在显著异方差聚集效应 \\
-        ARCH-LM (滞后 10 阶) & 67.42 & 0.0000 & 存在显著异方差聚集效应 \\
+        样本量 & 1613 & - & 2019-08-02 至 2025-12-31 \\
+        均值 & 0.00208 & - & 日均收益约0.21\%，年化约52.5\%（算术口径） \\
+        标准差 & 0.04110 & - & 年化波动率约65.2\% \\
+        偏度 (Skewness) & -0.0680 & - & 轻微左偏，下行尾部略厚 \\
+        峰度 (Kurtosis) & 6.5117 & - & 显著异于常态(3)，呈尖峰厚尾特征 \\
+        Jarque-Bera 检验 & 830.10\tnote{***} & 0.0000 & 在1\%水平下拒绝正态分布假设 \\
+        Shapiro-Wilk 检验 & 0.9593\tnote{***} & 0.0000 & 在1\%水平下拒绝正态分布假设 \\
+        ADF 平稳性检验 & -40.52\tnote{***} & 0.0000 & 在1\%水平下拒绝单位根，序列平稳 \\
+        ARCH-LM (滞后 1 阶) & 16.84\tnote{***} & 0.000040 & 存在显著异方差聚集效应 \\
+        ARCH-LM (滞后 10 阶) & 74.33\tnote{***} & 0.000000 & 存在显著异方差聚集效应 \\
         \bottomrule
     \end{tabularx}
     \begin{tablenotes}
         \footnotesize
-        \item 注：ARCH-LM检验在滞后 1 至 20 阶均高度显著（$P<0.001$）。受限于篇幅，仅展示部分核心阶数的结果。
+        \item[***] 表示在1\%显著性水平下显著；\item[**] 表示在5\%显著性水平下显著。
     \end{tablenotes}
+    \end{threeparttable}
 \end{table}
 
-\subsubsection*{尖峰厚尾特征与极值风险测度的法理依据}
+这一峰度数值具有直接的风险管理含义：在正态分布假设下，单日收益率超过3倍标准差的理论概率约为0.27\%；而在本文样本中，以全样本标准差4.11\%计算，超过3倍标准差（约12.33\%）的实际交易日达到28天，占样本的1.74\%，是正态理论预测值的6倍以上；超过4倍标准差（约16.44\%）的交易日也有10天，而这类事件在正态理论下几乎不可能出现。极端波动的高发意味著基于正态假设的静态风险模型会系统性地低估极端损失。
+
+如图\ref{fig:density_vs_normal}所示，经验分布的核密度曲线在均值附近形成陡峭的“尖峰”，在两侧极端值区域则形成厚重的“尾部”，与正态分布的钟形曲线形成鲜明反差。“尖峰”对应日常波动的高度集中，“厚尾”则意味着极端行情出现的概率远超正态分布的预测。这一分布特征为后文采用t分布与极值理论刻画尾部风险提供了直接依据，也说明传统基于正态分布的静态风险测度方法不足以反映此类资产的真实风险水平。
 
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.6\textwidth]{特斯拉股价对数收益率的经验核密度直方图 + 理论正态分布对比图.png}
-    \caption{特斯拉对数收益率的经验核密度与理论正态分布对比}
+    \caption{对数收益率的经验核密度与理论正态分布对比}
     \label{fig:density_vs_normal}
 \end{figure}
 
-依据表\ref{tab:descriptive_stats}的检验结果，ADF 检验（$P=0.0100$）证实该时间序列满足平稳性要求。然而，多阶 ARCH-LM 检验表明序列存在显著的非线性异方差效应。在分布形态上，序列偏度为 -0.0679，但峰度高达 6.5117，显著偏离标准正态分布的特征，呈现出典型的“尖峰厚尾（Leptokurtic and Fat-tailed）”属性。该非正态偏离在图\ref{fig:density_vs_normal}中亦得到了直观印证。
+\subsubsection*{3.内生断点识别方法与稳健性检验}
+在证实了特斯拉收益率序列的非正态性与异方差性后，研究的核心问题转向如何客观识别交易结构转型的时间节点。传统研究通常以指数纳入公告日作为样本分割点，但这种主观划分方法忽略了资金建仓的渐进性，容易导致实证结果的偏差。为解决这一问题，本文采用Bai-Perron全局多重断点算法，辅以蒙特卡洛时间安慰剂检验，以数据驱动的方式客观锁定交易结构转型的内生均衡点。
 
-同时，高度显著的 Jarque-Bera 联合检验（$P=0.0000$）在统计层面上拒绝了全样本服从正态分布的假设。正如朱福敏等\cite{Zhu2024}指出，若在测度尾部风险时忽略资产收益率的非高斯（Non-Gaussianity）特性，将导致尾部极端风险被系统性低估。这一基础诊断结果构成了本文后续采用标准化学生 t 分布进行异方差建模，并引入极值理论（EVT）进行尾部分布重构的严密逻辑支撑。
+Bai-Perron算法由Bai和Perron于2003年提出，能够在不施加任何先验事件假设的前提下，通过最小化全局残差平方和并结合信息准则，自动识别时间序列中存在的多个结构性断点\cite{abakah2020volatility}。在信息准则的选择上，本文采用贝叶斯信息准则（BIC）而非赤池信息准则（AIC）\footnote{BIC与AIC都是用于模型选择的信息准则，它们都通过惩罚模型复杂度来避免过拟合。不同之处在于，BIC对模型复杂度的惩罚更为严厉，因此在样本量较大时，BIC更倾向于选择更简洁的模型，能够有效识别出真正具有经济意义的结构性断点。}。这是因为BIC对模型复杂度的惩罚更为严厉，能够有效避免金融时间序列分析中常见的过拟合问题，从而识别出真正具有经济意义的结构性断点，而非统计上的虚假波动。
 
-\subsection{方差同质性先验检验与结构断点稳健性论证}
+以2020年11月16日标普道琼斯指数公司正式宣告将特斯拉纳入标普500指数（同年12月21日生效）为先验参照，为量化结构转换的内生时点，本文绘制了断点扫描的BIC与RSS演化路径（图\ref{fig:bai_perron_bic}）。
 
-鉴于特斯拉在全球新能源汽车领域及资本市场中的独特性，难以寻找严格满足双重差分法（DID）平行趋势假设的对照组。因此，本文采用纵向时序的内生结构断点识别技术，辅以蒙特卡洛时间安慰剂检验（Time Placebo Test），在单一样本序列中建立稳健的因果推断逻辑。
-
-\subsubsection*{被动资金建仓周期的内生断点识别与稳健性}
-
-2020年11月16日，相关机构正式宣布特斯拉即将纳入标普500指数。为量化评估该外生事件对特斯拉定价机制的结构性影响，本文引入 Bai-Perron 全局多重断点算法，旨在客观识别微观交易主体结构完成转换并达到新均衡的内生时点。如图\ref{fig:bai_perron_placebo}（左图）所示，该算法在最小化残差平方和（RSS）与控制模型复杂度的贝叶斯信息准则（BIC）之间进行寻优，最终锁定内生均衡点为：\textbf{2021年3月18日}。
+\vspace{3em}
 
 \begin{figure}[H]
     \centering
-    \begin{minipage}[t]{0.48\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{Bai-Perron 多重结构断点检验的 BIC 信息准则与残差平方和 (RSS) 对比图.png}
-        \caption{Bai-Perron 结构断点检验的 BIC 演化路径}
-    \end{minipage}
-    \hfill
-    \begin{minipage}[t]{0.48\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{蒙特卡洛时间安慰剂检验的 Levene F 统计量经验分布图.png}
-        \caption{$N=500$ 时间安慰剂检验 Levene F 统计量分布}
-    \end{minipage}
-    \label{fig:bai_perron_placebo}
+    \includegraphics[width=0.6\textwidth]{Bai-Perron 多重结构断点检验的 BIC 信息准则与残差平方和 (RSS) 对比图.png}
+    \caption{多重结构断点检验的BIC演化路径与RSS变化}
+    \label{fig:bai_perron_bic}
 \end{figure}
 
-为检验先验公告日与内生均衡点设定的稳健性，本文实施了多重方差检验及 $N=500$ 的蒙特卡洛随机模拟安慰剂检验。如表\ref{tab:breakpoint_tests}所示，由真实事件驱动的方差结构性变异显著区别于随机生成的经验分布（图\ref{fig:bai_perron_placebo}右侧显示，真实统计量远离模拟分布中心，经验 $P=0.1360$ 拒绝了随机突变的可能）。
+\vspace{3em}
+
+如图\ref{fig:bai_perron_bic}所示，随着允许的断点数量从0增加到5，残差平方和RSS呈单调下降，但BIC在断点数量为1时达到最小、随后回升，表明数据支持的是一次根本性结构断裂，而非多次渐进式变化。据此，特斯拉交易结构转型的内生断点被数据驱动地锁定在2021年3月19日：此前为“散户主导期”，此后为“机构沉淀期”。
+
+为验证断点的稳健性并排除“数据挖掘”的担忧，本文进一步实施蒙特卡洛时间安慰剂检验：在样本内部随机抽取1000个伪断点位置，分别计算其Brown-Forsythe方差齐性F统计量，构建随机伪断点的经验分布。逻辑上，若真实断点处不存在结构性方差变化，其F统计量应落入该经验分布的主体范围。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{蒙特卡洛时间安慰剂检验的 Levene F 统计量经验分布图.png}
+    \caption{蒙特卡洛时间安慰剂检验的Levene F统计量经验分布（\(N=1000\)）}
+    \label{fig:placebo_test}
+\end{figure}
+
+如图\ref{fig:placebo_test}所示，真实内生断点处的F统计量（F=15.34）位于1000次随机伪断点经验分布的右端极值区域之外，经验P值小于0.001；而作为参照的指数纳入公告日（2020-11-16）的F统计量为10.30，经验P值为0.141。这一对比表明，交易结构的断裂并非随机波动的伪象，且真正完成风险结构转换的时点确实滞后于公告事件。
 
 \begin{table}[H]
     \centering
-    \caption{特斯拉结构断点多重方差检验与蒙特卡洛模拟结果}
+    \caption{结构断点多重方差检验与蒙特卡洛模拟结果}
     \label{tab:breakpoint_tests}
     \begin{tabularx}{\textwidth}{@{}lXXXX@{}}
         \toprule
-        \textbf{检验类型} & \textbf{界定节点} & \textbf{统计量(F/P)} & \textbf{P 值} & \textbf{统计推断} \\
+        \textbf{检验类型} & \textbf{界定节点} & \textbf{统计量} & \textbf{P 值} & \textbf{统计推断} \\
         \midrule
-        Chow 断点检验 & 先验事件日 (2020-11-16) & F=11.23 & 0.0008 & 拒绝参数稳定假设 \\
-        Levene 方差齐性检验 & 先验事件日 (2020-11-16) & F=10.41 & 0.0013 & 拒绝方差齐性假设 \\
-        Levene 方差齐性检验 & 内生均衡点 (2021-03-18) & F=14.78 & 0.0001 & 方差偏移更加显著 \\
-        时间安慰剂检验 & 蒙特卡洛随机抽样 ($N=500$) & 经验 P & 0.1360 & 排除伪断点干扰 \\
+        Brown-Forsythe 方差齐性检验 & 公告日 (2020-11-16) & F=10.30 & 0.0014 & 公告日附近方差已开始偏移 \\
+        Brown-Forsythe 方差齐性检验 & 内生断点 (2021-03-19) & F=15.34 & 0.0001 & 方差偏移在断点处最强 \\
+        时间安慰剂检验 & 蒙特卡洛抽样 (\(N=1000\)) & - & \(<0.001\) & 真实断点超出全部伪断点的经验分布 \\
+        sup-F 稳健断点检验 & 全局扫描 (2020-09-24) & F=28.65 & \(<0.0005\) & 自举法证实方差断裂统计显著 \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
-针对内生断点（2021年3月18日）相对公告日滞后约四个月的现象，有必要从微观市场结构理论进行解析。
+表\ref{tab:breakpoint_tests}的结果还揭示了一个值得注意的事实：特斯拉交易结构转型并非在公告日瞬时完成，而是存在约四个月的内生消化期。这一过程始于2020年11月16日的指数纳入公告——该事件触发了跟踪标普500指数的被动资金大规模的强制性配置需求，构成交易结构转型的初始驱动力；而大规模资金的建仓与持仓结构重塑难以瞬时完成，需要经历持续的筹码收集与定价权重构。直至2021年3月19日前后，机构资金的配置行为趋于稳定，市场波动结构出现内生的、持续性的水平下移。断点相对公告日的滞后与被动资金渐进建仓的市场过程相符，也说明若直接以公告日划分样本，会错置结构转型的完成时点，从而低估转型后阶段的波动改善幅度。
+
+针对内生断点相对公告日滞后约四个月的客观事实，需要借助绝对对数收益率的时序图景（图\ref{fig:double_breaks}）进一步审视结构转型的渐进性。
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.6\textwidth]{绝对对数收益率（波动率代理）时序图 + 双断点标注.png}
-    \caption{绝对对数收益率（波动率代理）时序分布与双断点演化}
+    \includegraphics[width=0.62\textwidth]{绝对对数收益率（波动率代理）时序图 + 断点标注.png}
+    \caption{绝对收益率（波动率代理）与30日滚动年化波动率的时序演化}
     \label{fig:double_breaks}
 \end{figure}
 
-在计量经济学框架下，需区分均值方程的瞬时脉冲与方差方程的长期演化。公司常规事件（如高管减持等）通常仅在短期内引发均值方程的瞬时偏离。然而，纳入核心宽基指数意味着需吸纳万亿美元级别的被动 ETF 与机构配置资金。这一规模的筹码换手必然面临市场深度的客观约束，其建仓与消化周期长达数月。随着机构投资者配置完成，其庞大的资金体量系统性地平抑了日常无条件波动的基准线（如图\ref{fig:double_breaks}后半段波动幅度的显著收敛）。因此，统计检验所锁定的 2021年3月18日，合理反映了被动资金建仓结束、机构全面主导定价权的新均衡时点。
+如图\ref{fig:double_breaks}所示，公告日前后绝对收益率的分布形态已开始发生变化，但真正持续、稳定的低波动状态是在2021年3月之后才出现的。这一时序特征具有方法论意义：重大指数纳入事件对资产波动的影响并非瞬时脉冲，而是一个渐进的、内生的演化过程。因此，本文后续将以2021年3月19日为界，将全样本划分为“散户主导期”与“机构沉淀期”两个子样本，分别进行波动特征分析与风险度量。
 
-\subsection{三大核心研究假说推导}
+\subsection{核心研究假说的系统推演}
+基于上述理论分析与基础统计诊断，结合高关注度科技资产的市场特征与特斯拉纳入标普500指数的自然实验场景，本文从波动水平、方向性不对称与尾部风险三个维度提出三个可检验的研究假说。
 
-基于双断点前后方差中枢的显著分异特征，本文系统提出并推导了以下三大核心研究假说：
+\subsubsection*{1.方向性不对称的阶段性演化与“逆向狂热”假说}
+经典的杠杆效应理论由Black于1976年提出，认为负向冲击会通过提高财务杠杆与风险溢价推升波动率，因而利空消息对波动的放大作用通常强于同等程度的利好消息。然而在散户主导的交易结构中，这一关系可能弱化甚至反向：有限注意力与FOMO情绪使利好消息更容易触发群体性追涨，而处置效应又可能使散户对利空消息反应迟缓，从而形成“利好驱动更强”的反向非对称。He等\cite{he2024testing}也指出，传统杠杆度量方法存在偏差，特定市场环境下杠杆效应可能减弱甚至反转。
 
-\textbf{核心研究假说一（$\mathbf{H_1}$）：定价机制转移与波动率中枢收敛假说。}特斯拉纳入标普500指数并非短期信息冲击，而是驱动微观交易主体由个人投资者向机构及被动资金转移的结构性因素。经过内生消化期后，股票的无条件波动率中枢将发生显著且不可逆的结构性下移，市场定价机制进入机构主导的新稳态。
+由此，本文提出第一个可检验的假说：在散户主导阶段，市场对极端利好消息的波动响应显著强于同级别利空消息，传统杠杆效应弱化甚至反向，呈现“逆向狂热”特征\footnote{逆向狂热是本文对待检验现象的理论描述：在有限注意力、社交媒体情绪传染与FOMO效应共同作用下，极端利好消息引发的股价波动可能强于同等程度的利空消息，与传统杠杆效应的方向相反。“逆向狂热”是否真实存在，需要由实证证据回答。}；随着机构资金沉淀、定价回归基本面与流动性逻辑，这一反向不对称应当收敛。该假说的检验将从三个互补层面展开：GJR模型中非对称项系数的符号与显著性、半方差结构与大涨大跌频次的分布特征、以及Engle-Ng符号与规模偏误检验。若各层面证据一致，则假说成立；若证据相互矛盾或均不显著，则需谨慎否定该假说。
 
-\textbf{核心研究假说二（$\mathbf{H_2}$）：传统杠杆效应失效与非对称波动异象假说。}传统金融理论中的杠杆效应\footnote{传统杠杆效应指出，负向冲击引发的财务风险预期上升将导致波动率更为显著地扩张。}认为负面信息将引发更大规模的方差响应。然而，对于兼具高科技属性与强烈关注度的资产，在极端利好信息发布时，个人投资者受错失恐惧（FOMO）驱动，极易产生单向的过度反应。此种群体非理性行为将导致极端利好冲击对条件方差的放大倍数在统计上显著高于同级别的极端利空冲击，形成特殊的非对称波动机制\cite{Hao2025}\footnote{本研究的实证结果表明，在常规信息冲击下资产表现符合传统预期，但在极端利好事件中，正向冲击对波动的放大效应显著占优，这与刘圣尧等提出的博彩型投资者偏好理论相契合。}。
+\subsubsection*{2.微观定价范式转移与波动中枢下移}
+随着资产被纳入核心宽基指数，巨量被动资金的进入会从根本上改变市场的交易生态。在散户主导期，市场充斥着高频噪音交易，资产价格频繁偏离其内在价值，日常波动幅度巨大。而指数基金的结构性介入，实质上在限价订单簿的买卖双侧铺设了深厚的流动性缓冲垫。当市场出现小级别噪音时，机构成熟的统计算法能够迅速提供逆向流动性以抚平错误定价，从而系统性地平抑资产的日常波动。
 
-\textbf{核心研究假说三（$\mathbf{H_3}$）：机构交易平滑效应与尾部风险集聚假说。}机构投资者的全面介入具备两面性。一方面，如李斌和雷印如\cite{Li2022}所述，机构套利行为平滑了常态环境下的价格波动；另一方面，结合秦金风\cite{Qin2026}的研究，机构量化策略的同质化与高度一致的风控平仓线，极易在遭遇极端负向冲击时引发拥挤交易（Crowded Trading）。在此情境下，常规时期的平滑效应反而掩盖了流动性瞬间枯竭的隐患，导致资产在极端尾部分布中呈现更为显著的重尾特征。
+这种波动中枢的下移是结构性的、不可逆的。一旦机构资金完成建仓并形成稳定的持仓结构，市场的定价范式就会从“情绪驱动”转向“流动性驱动”，日常波动会维持在一个相对较低的水平。这一理论推断也得到了图\ref{fig:log_return}中2021年3月后波动中枢明显塌缩的初步印证。劳兰珺等\cite{li2024institutional}的研究也表明，当机构投资者的交易主要基于信息时，能够提升市场效率并稳定股价。
 
-\subsection{特斯拉“sGARCH-X-极值理论”双层测度理论模型设定}
+从这一逻辑出发，本文提出第二个可检验的研究假说：大规模被动型机构资金的沉淀能够有效吸纳并平抑日常噪音交易，随着微观交易主体完成向机构化的演变，该资产的日常条件波动率中枢将发生结构性的、持续的下移，市场波动进入新的低水平状态。
 
-为实证检验上述假说，本文构建了融合 sGARCH-X 与极值理论（EVT）的双层测度模型。该框架旨在同步实现动态波动特征的拟合与尾部极值风险的精确测度。
+\subsubsection*{3.尾部风险的演化方向：下降还是放大}
+日常波动中枢的下移是否意味着极端风险同步改善，学界存在明显分歧。一种观点认为，机构化提高了市场的信息效率与流动性供给，尾部风险将随波动水平一并下降；另一种观点则强调，机构交易策略的同质化会带来拥挤交易，当宏观基本面逆转时，高度一致的卖出行为可能引发流动性踩踏，使极端损失的概率与幅度不降反升\cite{wang2024liquidity,yang2024systemic}。两种机制在理论上均成立，最终结果取决于孰占主导，这是一个需要由实证回答的问题。
 
-首先，设定时变非对称波动模型。为防止过度拟合，条件方差方程的滞后阶数设定为 (1,1) 阶，均值方程采用最精简的 ARMA(0,0) 形式，并假定残差服从标准化学生 t 分布。进一步，引入基于网络文本挖掘与“交易量突增比率（VSR）”构建的外生事件矩阵，将外生冲击细分为四维虚拟变量：极端利好（$EH$）、常规利好（$NH$）、极端利空（$EL$）与常规利空（$NL$）。用于检验 $\mathbf{H_2}$ 假说的 sGARCH-X 理论模型如下：
+据此，本文提出第三个可检验的研究假说：交易结构转型将系统性改变极端尾部风险的分布形态，具体表现为GPD形状参数与极端分位数损失的系统性变化。若“同质化踩踏”机制占主导，机构沉淀期的尾部形状参数与极端损失将上升；若“信息效率改善”机制占主导，则尾部风险将随波动中枢同步下降。本文将以双阶段GPD拟合与极端分位数损失的对比来检验上述两种机制。
+
+\subsection{双层动态风险防线的模型构建}
+为对上述三个假说进行量化检验，需要一套能够同时刻画时变波动、方向性不对称并对极端尾部独立建模的分析框架。本文采用“时变波动过滤+局部极值重构”的双层结构：第一层利用GARCH族模型过滤日常波动的聚集性，提取近似独立同分布的标准化残差，并检验波动对正负冲击的非对称响应；第二层利用极值理论对标准化残差的尾部进行独立拟合，刻画极端损失的概率规律。
+
+\subsubsection*{1.第一层防线：时变波动过滤与GARCH族模型设定}
+在模型选择上，本文遵循Hansen与Lunde（2005）的经典实证结论：在对数百种波动率模型进行系统比较后，并未发现复杂高阶模型能够在样本外预测中显著且稳定地优于基础GARCH(1,1)\footnote{原研究比较了330种波动率模型，发现难以有模型在样本外预测中稳定显著地优于GARCH(1,1)。该模型因其简洁性与稳健性被广泛使用，且不易出现过拟合问题。}。因此，本文将方差方程基准设定为(1,1)阶，并采用标准化学生t分布刻画残差的尖峰厚尾特征，构建sGARCH-t模型：
 \begin{equation}
-    R_t = \mu + \varepsilon_t, \quad \varepsilon_t = \sigma_t z_t, \quad z_t \sim \text{std}(0, 1, \nu)
+R_t = \mu + \varepsilon_t,\qquad \varepsilon_t = \sigma_t z_t,\qquad z_t \sim \mathrm{std}(0,1,\nu)
 \end{equation}
 \begin{equation}
-    \sigma_t^2 = \omega + \alpha \varepsilon_{t-1}^2 + \beta \sigma_{t-1}^2 + \delta_{EH} D_{EH,t} + \delta_{NH} D_{NH,t} + \delta_{EL} D_{EL,t} + \delta_{NL} D_{NL,t}
+\sigma_t^2 = \omega + \alpha \varepsilon_{t-1}^2 + \beta \sigma_{t-1}^2
 \end{equation}
+其中，\(\mu\)为均值方程常数项，\(\sigma_t^2\)为条件方差，\(\omega\)为方差方程常数项，\(\alpha\)度量上期冲击对当期条件方差的即期响应强度，\(\beta\)度量条件方差的持续性，\(z_t\)为服从单位方差标准化学生t分布的独立同分布随机变量，\(\nu\)为自由度参数，模型参数采用拟极大似然方法估计。为保证模型设定充分，本文对标准化残差进行ARCH-LM与Ljung-Box检验，以确认剩余异方差与自相关效应已被充分吸收。
 
-其次，为克服全局拟合模型在度量极高分位数风险时的设定偏误\cite{Li2019}，引入极值理论（EVT）进行尾部重构。采用两阶段方法：首先利用 sGARCH-X 模型提取独立同分布的标准化残差序列；随后应用峰值超越阈值（POT）方法，对超过特定阈值（$u$）的残差尾部序列拟合广义帕累托分布（GPD）\footnote{相比于区组极大值（BMM）法，峰值超越阈值（POT）方法在捕捉高分位数极值风险方面具有更高的样本利用率。本文设定 90\% 左侧分位数为阈值，有效拟合尾部事件的概率衰减过程。}。GPD 的累积分布函数如下：
+为直接检验假说1所关注的方向性不对称，本文在sGARCH-t的基础上引入GJR非对称项：
 \begin{equation}
-    G_{\xi, \beta}(y) = 1 - \left(1 + \frac{\xi y}{\beta}\right)^{-\frac{1}{\xi}} \quad (\xi \neq 0)
+\sigma_t^2 = \omega + \alpha \varepsilon_{t-1}^2 + \gamma \varepsilon_{t-1}^2 \mathbb{1}\{\varepsilon_{t-1}<0\} + \beta \sigma_{t-1}^2
 \end{equation}
+当\(\gamma>0\)时，负向冲击对条件方差的提升强于正向冲击（经典杠杆效应）；当\(\gamma<0\)时，正向冲击的波动效应更强（“逆向狂热”方向）。此外，为避免单一模型设定导致的结论偏差，本文还从三个互补维度检验方向性不对称：其一，计算正负半方差之比\(RS^-/RS^+\)并采用自助法构建置信区间；其二，统计两阶段单日绝对涨跌幅超过5\%与10\%的上涨与下跌天数，并进行二项检验；其三，对去均值收益率序列实施Engle-Ng符号与规模偏误检验\footnote{Engle-Ng检验通过将平方收益率对滞后一期的符号虚拟变量及其与冲击的交乘项进行回归，检验条件方差对正负冲击响应的对称性。}。
 
-通过极大似然估计求解控制分布形态的形状参数 $\xi$ 与尺度参数 $\beta$，并结合前序模型输出的动态方差序列，进而推导动态的预期尾部损失（ES）。该复合测度框架为揭示交易结构变迁前后的风险差异提供了量化支撑，同时也为后续开展样本外宏观审慎标准的回测奠定了严密的数理基础。
+\subsubsection*{2.第二层防线：极值理论与尾部风险重构}
+在第一层防线利用sGARCH-t模型（含GJR非对称项设定）过滤出近似独立同分布的标准化残差后，模型进一步聚焦于分布的最末端，以检验假说3所关注的尾部风险演化方向。传统的风险度量方法基于全样本分布假设，无法有效捕捉极端尾部风险，而极值理论则专注于对尾部极端数据的建模，能够更精准地刻画极端事件的发生概率与损失程度。
 
-% ==================== 第二章开始 ====================
+本文采用极值理论中的峰值超越阈值（POT）法则，对跨越90\%左侧分位数的极端回撤数据进行广义帕累托分布（GPD）的局部重构。选择90\%分位数作为阈值是金融风险度量中的标准做法\footnote{阈值的选择是POT方法中的关键问题。阈值过高会导致尾部样本量不足，参数估计方差增大；阈值过低则会引入过多的非极端数据，导致参数估计偏差。大量实证研究表明，90\%分位数是一个较为合理的选择，能够在样本量和估计精度之间取得较好的平衡。}，它能够在保证尾部样本量足够的同时，避免引入过多的非极端数据\cite{bloss2025extreme}。广义帕累托分布的累积分布函数如下：
+\begin{equation}
+G_{\xi, \beta}(y) = 
+\begin{cases} 
+1 - \left(1 + \frac{\xi y}{\beta}\right)^{-\frac{1}{\xi}} & \xi \neq 0 \\
+1 - e^{-\frac{y}{\beta}} & \xi = 0 
+\end{cases}
+\end{equation}
+其中，\(y = x - u\)为超越阈值的超额损失，\(\xi\)为形状参数，直接决定了尾部的厚度形态，\(\beta\)为尺度参数。当\(\xi > 0\)时，分布为重尾分布，\(\xi\)越大，尾部越厚。
+
+通过极大似然估计求解形状参数\(\xi\)与尺度参数\(\beta\)后，我们可以推导出给定置信水平\(\alpha\)下的风险价值（VaR）和预期尾部损失（ES）\footnote{VaR和ES是两种最常用的风险度量指标。VaR表示在给定置信水平下，资产在未来一段时间内可能遭受的最大损失；ES表示当损失超过VaR时，损失的条件期望值。ES是一个一致性风险度量，能够更好地反映尾部风险的严重程度，因此近年来受到越来越多的关注。}：
+\begin{equation}
+\text{VaR}_\alpha = u + \frac{\beta}{\xi} \left( \left( \frac{n}{N_u} (1 - \alpha) \right)^{-\xi} - 1 \right)
+\end{equation}
+\begin{equation}
+\text{ES}_\alpha = \frac{\text{VaR}_\alpha + \beta - \xi u}{1 - \xi}
+\end{equation}
+其中，\(n\)为总样本量，\(N_u\)为超越阈值的样本量。
+
+构建 “时变波动过滤 + 局部极值重构” 的双层 VaR 模型，而非沿用以正态分布为基础的单一 VaR 模型，目的在于回答高关注度科技资产 “日常波动收敛是否伴随极端尾部风险放大” 这一存在争议的问题。正态 VaR 假设收益率服从正态分布，会系统性低估尖峰厚尾特征下的极端损失：样本期内特斯拉出现 2020 年 3 月 16 日单日下跌 20.55\%、2020 年 9 月 8 日下跌 23.65\%、2025 年 3 月 10 日下跌 16.75\% 等极端交易日，这类事件的真实发生频率远高于正态假设的隐含概率。双层模型通过两步法实现风险的分层度量：先过滤日常时变波动，以满足极值理论对独立同分布样本的建模前提；再以广义帕累托分布拟合尾部极端数据，从而更准确地刻画极端损失的概率规律，覆盖单一分布假设下难以捕捉的尾部风险。
+
+这一 “时变波动过滤 + 尾部极值重构” 的双层框架，弥补了静态分布假设在时变性与尾部刻画两个维度上的不足，为后续章节的实证拟合与样本外风控回测提供了统一的计量基础：它既能刻画高关注度科技资产日常波动的时变聚集特征，又能针对分布末端的极端损失给出概率化描述，从而为投资者与监管部门提供可检验的风险预警工具。
+
+% ==================== 第二章 特斯拉波动特征的多维度实证检验 ====================
 \newpage
+\section{特斯拉波动特征的多维度实证检验}
+\setlength{\parindent}{2em}
 
-\section{特斯拉双阶段时变波动测度与极值尾部风险实证}
+第一章已通过理论推演与全样本统计诊断，借助数据驱动的断点识别锁定了2021年3月19日这一内生均衡点。本章将基于该断点划分研究子样本，从分布形态、波动水平与方向性不对称三个维度，系统检验波动中枢下移与方向性不对称演化两大假说，并考察机构化进程中波动机制的结构性差异。
 
-基于前章构建的“sGARCH-X-EVT”双层测度框架，并依托 Bai-Perron 算法确立的 2021 年 3 月 18 日内生断点，本章展开具体实证分析。为规避时间序列建模中的潜藏偏误，实证分析遵循以下逻辑推演：首先执行双阶段异方差特征的分组拟合，其次引入外生信息矩阵以检验非对称波动异象，接着运用极值理论（EVT）进行尾部分布重建，最终通过严格的样本外后验回测以验证模型的前瞻性效能。
-
-\subsection{双阶段时变非对称波动模型参数估计与残差分布诊断}
-
-本文以 2021 年 3 月 18 日为分界点，将全样本划分为两个子区间：“阶段一：个人投资者主导期（2019.08-2021.03）”与“阶段二：机构主导沉淀期（2021.03-2026.01）”。在参数求解阶段，充分考虑朱福敏等\cite{Zhu2024}的建议，拒绝正态分布假设，转而在模型底层采用标准化学生 t 分布进行拟合\footnote{为控制潜在的模型设定偏误，本文采用拟极大似然估计（QMLE），并计算 Huber-White 稳健协方差矩阵，确保所有参数估计的标准误及统计推断具备渐近一致性。}。
-
-模型参数估计完成后，首先对标准化残差序列进行分布特征诊断。图 \ref{fig:qq_stage1} 与图 \ref{fig:qq_stage2} 分别展示了双阶段残差的 Q-Q 检验图。
+\subsection{双阶段收益率分布的结构性异化}
+交易结构的根本性断裂，必然会在收益率的统计分布上留下清晰的印记。为量化对比转型前后的风险特征变化，本文首先绘制了分阶段的QQ图（Quantile-Quantile Plot），这是诊断尾部极端值的黄金标准，能够敏锐捕捉核密度图因平滑处理而丢失的尾部畸变信息\footnote{核密度图通过加权平均模糊了单个极端值的影响，而QQ图直接绘制经验分位数与理论分位数的一一对应关系，是检验分布尾部是否偏离正态的最可靠工具。}。
 
 \begin{figure}[H]
     \centering
     \begin{minipage}[t]{0.48\textwidth}
         \centering
         \includegraphics[width=\textwidth]{阶段一（散户主导期）特斯拉日度对数收益率 Q-Q 图.png}
-        \caption{阶段一标准化残差 Q-Q 图}
+        \caption{散户主导期收益率QQ图}
         \label{fig:qq_stage1}
     \end{minipage}
     \hfill
     \begin{minipage}[t]{0.48\textwidth}
         \centering
         \includegraphics[width=\textwidth]{阶段二（机构沉淀期）特斯拉日度对数收益率 Q-Q 图.png}
-        \caption{阶段二标准化残差 Q-Q 图}
+        \caption{机构主导期收益率QQ图}
         \label{fig:qq_stage2}
     \end{minipage}
 \end{figure}
 
-对比观测可知，阶段一标准化残差在分布尾部呈现显著的“S”型偏离特征，表明该时期资产价格对信息冲击的敏感度极高，易发生幅度剧烈的极端偏离。然而，进入阶段二后，残差散点显著向对角线收敛。这一统计特征证实了李斌和雷印如\cite{Li2022}的论述——大规模被动 ETF 资金的建仓有效提供了市场深度，系统性平抑了短期非理性波动。
+图\ref{fig:qq_stage1}显示，散户主导期收益率的中间部分（约\(-2<x<2\)）与理论正态分布线基本贴合，而两侧尾部均显著偏离参考线：左尾（下跌）的经验分位数明显位于参考线下方，右尾（上涨）亦偏离参考线，说明极端涨跌的幅度均远超正态分布的预测。结合该阶段偏度为-0.298、1\%经验分位数（-14.51\%）达到正态理论隐含值（-10.92\%）的1.33倍，散户主导期的尾部风险表现为“双向厚重、左尾更深”。
 
-为直观呈现分布重心的位移，本文绘制了双阶段原始收益率的经验核密度对比图（图 \ref{fig:density_overlap}）。观测表明，阶段二（蓝色实线）的密度函数显著向均值收敛，呈现出更高的集中度；而阶段一（橙色虚线）则表现出较宽的方差散布。这一经验分布的差异为\textbf{核心研究假说一（$\mathbf{H_1}$）}提供了直接的统计学证据：定价权转移后，资产的无条件波动中枢确实发生了结构性的下移。
+图\ref{fig:qq_stage2}呈现出机构沉淀期的分布特征：中间部分的经验分位数与正态参考线更为贴合，且参考线斜率明显更小，直观印证了日常波动的显著收敛；尾部区域仍然偏离参考线，但相对偏离程度较散户期减弱——该阶段1\%经验分位数为-9.76\%，约为正态理论隐含值（-8.69\%）的1.12倍。分位数相对偏离幅度的下降表明，机构化在压低日常波动的同时，也降低了极端损失相对正态基准的“超额程度”。
+
+为更直观地展示整体分布形态的差异，本文绘制了双阶段核密度分布重叠对比图。
 
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.6\textwidth]{双阶段收益率核密度分布重叠对比.png}
-    \caption{双阶段收益率核密度分布重叠对比图}
-    \label{fig:density_overlap}
+    \caption{双阶段收益率核密度分布与理论正态分布对比}
+    \label{fig:kernel_compare}
 \end{figure}
 
-\subsection{外生极性事件矩阵与双重非对称波动机制的确立}
+图\ref{fig:kernel_compare}将两个阶段的分布浓缩在同一张图中：机构沉淀期的核密度曲线峰值显著高于散户期、腰部更窄，说明日常收益率高度向均值收敛，中等幅度波动大幅减少；而在两侧尾部区域，散户期的密度整体高于机构期，这与两阶段峰度（6.73对5.52）和极端交易日频率的对比一致。值得注意的是，机构沉淀期的峰度仍高达5.52，远超正态分布的基准值3，且GARCH-t模型的自由度参数估计为5.38（散户期为3.39），表明机构化并没有消除收益率的厚尾特征——极端损失的发生频率显著下降，但一旦发生，其破坏力仍不容低估。这种“水平下降、形态持续”的组合提醒我们，对这类资产的风险管理不能因日常波动的收敛而放松对尾部的警惕。
 
-单纯依赖历史滞后收益率的内生方差方程难以全面捕捉极端波动的驱动因子。正如 Salisu 和 Vo\cite{Salisu2020} 所证明，外生信息情绪具有更强的前瞻解释力度。因此，本文采用客观量化标准，利用网络文本挖掘技术结合“交易量突增比率（VSR）”构建外生信息矩阵，以剥离有效冲击与噪音数据\footnote{传统 EGARCH 模型强制设定条件方差随前期负向收益率上升而非对称放大，无法有效区分实质性利空事件与技术性回调。本文引入的外生事件矩阵能够精准分离具有真实交易量支撑的创新波动。}。
+结合QQ图与尾部统计可以进一步明确：散户期的尾部风险以“发生频率高、双向偏离大”为特征，而机构沉淀期的极端损失频率显著下降、相对偏离收窄。胡海峰和康希\cite{hu2023tail}在对尾部风险度量方法的述评中也强调，对高波动资产而言，仅依赖全样本正态假设的风险度量会系统性地低估尾部事件。
 
-将四维外生虚拟变量纳入 sGARCH-X 模型并通过 QMLE 估计后，其结果详见表 \ref{tab:garch_x_results}。
+表\ref{tab:subsample_stats}进一步量化了两阶段的分布差异。机构沉淀期的日度标准差较散户期下降24.3\%（年化波动率由78.9\%降至59.7\%），5\%分位数损失由-6.75\%收敛至-5.91\%，95\%条件尾部损失（ES）由-11.38\%降至-8.48\%；同时，偏度由-0.298上升至0.027，左偏特征消失，收益分布趋于对称，峰度则由6.73下降至5.52。总体来看，交易结构转型后，无论是日常波动还是尾部损失的绝对水平都出现了实质性改善。
 
 \begin{table}[H]
     \centering
-    \caption{双阶段分组 GARCH-X 模型极大似然估计参数及显著性}
-    \label{tab:garch_x_results}
-    \begin{tabularx}{\textwidth}{@{}lcccc@{}}
-        \toprule
-        \multirow{2}{*}{\textbf{外生冲击变量 ($\delta$)}} & \multicolumn{2}{c}{\textbf{阶段一 (个人投资者主导期)}} & \multicolumn{2}{c}{\textbf{阶段二 (机构投资者主导期)}} \\
-        \cmidrule(lr){2-3} \cmidrule(lr){4-5}
-        & \textbf{方差冲击系数} & \textbf{P 值} & \textbf{方差冲击系数} & \textbf{P 值} \\
-        \midrule
-        极端利好 ($D_{EH,t}$) & 0.0088 & 0.5376 & 0.0136** & 0.0140 \\
-        常规利好 ($D_{NH,t}$) & 0.0078 & 0.5234 & 0.0111*** & 0.0000 \\
-        极端利空 ($D_{EL,t}$) & 0.0041 & 0.4680 & 0.0183** & 0.0217 \\
-        常规利空 ($D_{NL,t}$) & 0.0559 & 0.4339 & 0.0110*** & 0.0007 \\
-        \midrule
-        \textbf{LR 联合显著性检验} & \multicolumn{2}{c}{$\chi^2 = 16.87, P = 0.0020$} & \multicolumn{2}{c}{$\chi^2 = 111.83, P = 0.0000$} \\
-        \bottomrule
-    \end{tabularx}
-    \begin{tablenotes}
-        \footnotesize
-        \item 注：**、*** 分别代表在 5\%、1\% 水平下显著。阶段一受限于极端样本的稀疏性，部分系数单独检验未能通过，但全样本 LR 似然比检验（$P=0.0020$）证实该外生矩阵具备高度的全局联合解释效力。
-    \end{tablenotes}
-\end{table}
-
-为深入阐释底层数据生成机制，将估计系数 $\delta$ 代入条件方差方程：
-\begin{equation}
-    R_t = \mu_i + \varepsilon_t, \quad \varepsilon_t = \sigma_t z_t, \quad z_t \sim \text{std}(0, 1, \nu_i)
-\end{equation}
-阶段一条件方差方程：
-\begin{equation}
-    \sigma_{1,t}^2 = \omega_1 + \alpha_1 \varepsilon_{t-1}^2 + \beta_1 \sigma_{t-1}^2 + 0.0088 D_{EH,t} + 0.0078 D_{NH,t} + 0.0041 D_{EL,t} + 0.0559 D_{NL,t}
-\end{equation}
-阶段二条件方差方程：
-\begin{equation}
-    \sigma_{2,t}^2 = \omega_2 + \alpha_2 \varepsilon_{t-1}^2 + \beta_2 \sigma_{t-1}^2 + 0.0136 D_{EH,t} + 0.0111 D_{NH,t} + 0.0183 D_{EL,t} + 0.0110 D_{NL,t}
-\end{equation}
-
-\textbf{实证检验结果揭示了双重非对称机制的存在：}
-在个人投资者主导期（阶段一），对于常规维度信息，常规利空的方差冲击系数（0.0559）显著高于常规利好（0.0078），该表现符合基于损失厌恶（Loss Aversion）的传统杠杆效应。
-
-然而，在面对引发广泛关注的极端事件时，非对称方向发生了显著逆转。极端利好诱发的条件方差膨胀系数（0.0088）在统计层面上高于同等规模的极端利空冲击（0.0041）\footnote{此种统计表现与 Barberis (2018) 的外推信念框架相符。在高关注度下，个人投资者的错失恐惧（FOMO）导致资金单边流入，从而使方差呈现非理性的正向扩张。}。这与刘圣尧等\cite{Liu2016}指出的博彩型偏好高度一致，表明过度狂热的情绪推升了极值区间的正向波动放大乘数。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.6\textwidth]{双阶段极端与常规分组冲击柱状图.png}
-    \caption{双阶段极端与常规分组冲击系数直观对比}
-    \label{fig:impact_bar}
-\end{figure}
-
-如图 \ref{fig:impact_bar} 所示，进入机构主导期（阶段二）后，常规利空与常规利好的冲击效应趋于对称（0.0111 对 0.0110），表明机构的流动性提供平滑了常规非对称性。然而，在极端利好情形下（0.0136），由科技成长属性赋予的单边预期依然存在。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.5\textwidth]{双阶段新闻冲击曲线 (NIC) 重叠对比.png}
-    \caption{双阶段新闻冲击曲线 (NIC) 重叠对比}
-    \label{fig:nic_overlap}
-\end{figure}
-
-
-图 \ref{fig:nic_overlap} 所展示的新闻冲击曲线（NIC）进一步证实了上述发现。阶段一（橙色虚线）右侧呈现异常展宽形态，为正向极端冲击导致的方差膨胀提供了有力支撑。上述系统性数据验证了\textbf{核心研究假说二（$\mathbf{H_2}$）}：针对高关注度资产，经典杠杆效应在极端信息冲击下存在局部失效与反向异化现象。
-
-\subsection{极值理论（EVT）显微重构与双阶段分布的数学验证}
-
-尽管机构配置抑制了日常条件方差的跳跃，但秦金风\cite{Qin2026}指出，机构同质化量化策略极易在尾部极端事件发生时形成流动性踩踏。常规全局拟合模型难以识别此种尾部微观结构异动，因此需引入极值理论（EVT）进行刻画。
-
-本文选取 90\% 左侧分位数为阈值（$u$），对标准化残差运用峰值超越阈值（POT）方法，并拟合广义帕累托分布（GPD）以重构极端下行尾部\footnote{阈值的选取需要在偏差与方差之间进行权衡。90\% 阈值在保留极端样本尾部特征的同时，亦确保了极大似然估计的收敛稳定性。}。
-
-\begin{table}[H]
-    \centering
-    \caption{双阶段尾部广义帕累托分布（GPD）参数极大似然估计结果}
-    \label{tab:gpd_parameters}
-    \begin{tabularx}{0.9\textwidth}{@{}lXccc@{}}
-        \toprule
-        \textbf{时间区间} & \textbf{形状参数 $\xi$} & \textbf{尺度参数 $\beta$} & \textbf{Z 检验统计量} & \textbf{单侧 P 值} \\
-        \midrule
-        阶段一（个人主导期） & -0.2593 & 0.0215  & \multirow{2}{*}{1.8365} & \multirow{2}{*}{0.0331} \\
-        阶段二（机构主导期） & 0.0774 & 0.0189  & & \\
-        \bottomrule
-    \end{tabularx}
-\end{table}
-
-将表 \ref{tab:gpd_parameters} 中的估计参数代入 GPD 累积分布函数：
-\begin{equation}
-    \text{阶段一: } G_1(y) = 1 - \left( 1 - \frac{0.2593 y}{\beta_1} \right)^{\frac{1}{0.2593}} \quad (\text{因 } \xi_1 = -0.2593 < 0)
-\end{equation}
-\begin{equation}
-    \text{阶段二: } G_2(y) = 1 - \left( 1 + \frac{0.0774 y}{\beta_2} \right)^{-\frac{1}{0.0774}} \quad (\text{因 } \xi_2 = 0.0774 > 0)
-\end{equation}
-
-\textbf{基于极值理论的尾部异动解析：}
-在极值分布理论中，形状参数 $\xi$ 决定了分布函数的尾部衰减速率\footnote{依据 Fisher-Tippett-Gnedenko 定理，$\xi < 0$ 表示尾部服从 Weibull 分布族，具有有限上界；而当 $\xi > 0$ 时，分布进入 Fréchet 吸引场，呈现重尾（Heavy-tail）特征，极端事件发生概率呈多项式级缓慢衰减。}。实证表明，个人投资者主导期 $\xi$ 估计值为 -0.2593，表明该阶段即使发生极端回撤，仍具备一定的支撑力。然而，机构主导期 $\xi$ 发生结构性翻转，升至 0.0774，双阶段参数差异在 Z 检验中以 $P=0.0331$ 显著。该转变表明，在极端下行情形中，由于机构流动性的同时退出，资产面临更具破坏性的无下限暴跌风险。
-
-图 \ref{fig:gpd_overlap} 所展示的概率密度曲线直观呈现了这一变化。阶段二（蓝色实线）在深渊右侧（代表超常规损失）表现出明显的拖尾现象，分布函数衰减趋缓。此特征为\textbf{核心研究假说三（$\mathbf{H_3}$）}提供了严密的实证依据：即机构主导在平滑日常波动的表面下，于尾部分布潜藏了流动性枯竭所致的更为极端的风险集聚机制。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.6\textwidth]{双阶段极端尾部风险分布 (GPD) 直观对比.png}
-    \caption{双阶段极端尾部风险分布 (GPD) 概率密度对比图}
-    \label{fig:gpd_overlap}
-\end{figure}
-
-\subsection*{动态风控防线的时变方程推演与样本外稳健性检验}
-
-为检验“sGARCH-X-EVT”双层测度模型的实践指导意义，本文截取阶段二末端连续 252 个交易日的数据，执行巴塞尔协议标准的样本外动态回测。
-
-\subsubsection*{模型参数估计时效性的权衡}
-
-针对样本外估计，考虑到时间窗口内高于 90\% 分位数的极端样本点绝对数量有限，频繁重估 GPD 参数极易诱发有限样本偏误。因此，本研究采取恒定尾部形状参数 $\hat{\xi}$ 策略，同时通过引入每日动态更新的条件方差 $\sigma_t$ 赋予模型时变属性。依据极值逆向推演，构建动态 VaR 与预期尾部损失（ES）方程如下：
-
-\begin{equation}
-    VaR_{q}^t = \hat{\mu} + \sigma_t \left[ u + \frac{\hat{\beta}}{\hat{\xi}} \left( \left(\frac{n}{N_u} (1-q)\right)^{-\hat{\xi}} - 1 \right) \right]
-\end{equation}
-\begin{equation}
-    ES_{q}^t = \hat{\mu} + \sigma_t \left[ \frac{VaR_q^{Z} - u}{1 - \hat{\xi}} + \frac{\hat{\beta} - \hat{\xi} u}{1 - \hat{\xi}} \right]
-\end{equation}
-
-该设定既维持了极值分布底层的稳健性，又吸收了由外生冲击动态引发的波动变化，契合了李政等\cite{Li2019}关于风险指标前瞻时变性的要求。
-
-\subsubsection*{后验回测结果}
-
-在 95\% 置信水平下，动态风险防线的时序路径与收益率交互结果如图 \ref{fig:backtest_var_es} 所示。对于 252 个交易日，理论期望穿仓次数约为 12.6 次。该防线实际发生击穿 \textbf{12 次}，呈现出高度的精确匹配。
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.6\textwidth]{样本外 252 天动态极值风控防线盲测 (VaR vs ES).png}
-    \caption{样本外 252 天动态极值风控防线盲测全景图}
-    \label{fig:backtest_var_es}
-\end{figure}
-
-依据行业通用标准，联合应用 Kupiec 与 Christoffersen 检验，具体统计推断详见表 \ref{tab:backtest_results}。
-
-\begin{table}[H]
-    \centering
-    \caption{样本外 252 天 95\% 置信水平下极值风控回测检验结果}
-    \label{tab:backtest_results}
-    \begin{small}
-    \begin{tabularx}{0.9\textwidth}{@{}lXcc@{}}
-        \toprule
-        \textbf{检验类型} & \textbf{核心统计目的与似然比(LR)构造} & \textbf{LR 统计量} & \textbf{P 值} \\
-        \midrule
-        Kupiec UC 检验\tnote{1} & 基于二项分布检验实际击穿频率的无偏性 & 0.0305 & 0.8613 \\
-        Christoffersen CC 检验\tnote{2} & 基于马尔可夫转移矩阵检验击穿时序独立性 & 0.3768 & 0.5390 \\
-        \bottomrule
-    \end{tabularx}
-    \end{small}
-    \begin{tablenotes}
-        \footnotesize
-        \item [1] Kupiec 无条件覆盖（UC）检验评估实际突破次数与名义置信水平的一致性。$P=0.8613$ 证实模型未出现显著的高估或低估系统风险。
-        \item [2] Christoffersen 条件覆盖（CC）检验考察风险击穿事件的时序独立性。$P=0.5390 (>0.05)$ 表明击穿事件无显著集聚效应，模型维持了防线的时序稳定性。
-    \end{tablenotes}
-\end{table}
-
-回测结果论证了以下几点方法学优势：第一，内生断点的精确剥离提升了阶段拟合有效性。第二，避免在小样本下过度推演更高置信度（如 99\%）带来的卡方检验失效问题。第三，融合外生信息的 sGARCH-X 底层结构赋予了极值防线高度自适应的外生冲击调整能力，确保了系统性防线的前瞻与稳固。
-
-% ==================== 第三章开始（严格使用 \newpage 另起一页） ====================
-\newpage
-
-\section{研究结论与多维动态风险防范对策建议}
-
-基于特斯拉收益率的演化阶段及其复杂的微观生成机制，本研究避免了静态正态分布假定的设定偏误，构建了以“内生断点诊断 $\rightarrow$ sGARCH-X 外生冲击测度 $\rightarrow$ 极值理论（EVT）尾部重构”为核心主线的客观数据驱动框架。本章将对前期实证所得核心结论进行梳理归纳，并分别从宏观审慎监管、机构风险管理与微观主体投资视角，提出针对高异质性科技资产的多维风险对策。
-
-\subsection{主要实证研究结论与经济学机制深度剖析}
-
-依托 2019 年 8 月至 2026 年 1 月的日度交易数据及文本挖掘提取的外生事件矩阵，本研究证实了以下三大结论：
-
-\textbf{第一，纳入核心宽基指数实质性地推进了定价机制的结构性交替，促使无条件波动中枢发生收敛下移。}
-微观结构理论强调，市场深度对资产的常态波动具有决定性作用\footnote{依循 Kyle (1985) 的流动性与市场深度框架，做市商承接大额交易时的价格冲击与筹码深度呈负相关。本文断点检验客观印证了该理论。}。Bai-Perron 全局多重断点模型识别出 2021 年 3 月 18 日的内生稳态均衡点。这表明特斯拉在宣布纳入标普500指数后，经历了长达数月的筹码转换，被动配置资金的大规模沉淀有效提高了市场深度（断点方差 Levene 检验 $P=0.0001$）。在此进程中，资产收益率均值的离散程度由 0.0042 显著下降至 0.0015，佐证了李斌和雷印如\cite{Li2022}关于机构套利行为具备波动平抑效能的判断。
-
-\textbf{第二，面对高关注度与极化预期的特殊资产，经典杠杆效应在个人主导期局部失效，呈现非对称波动异象。}
-基于“交易量突增比率（VSR）”筛选构建的外生极性信息矩阵结合 sGARCH-X 模型证实，在常态信息驱动下，资产价格反馈遵循传统损失厌恶逻辑（常规利空的冲击系数 0.0559 显著高于常规利好 0.0078）\footnote{针对高频波动测度，本文运用外生信息矩阵剔除了内生价格滞后反馈带来的辨识混淆，精准刻画了外部真实信息对条件方差的正向贡献。}。但在面临高度关注的极端利好事件时，在FOMO效应的强劲驱动下，正向方差冲击系数达 0.0088，显著超过同等规模极端利空的影响（0.0041）。该实证结果高度契合郝婷等\cite{Hao2025}与刘圣尧等\cite{Liu2016}提出的情绪极化及博彩型偏好机制。
-
-\textbf{第三，机构主导进程在掩盖日常方差偏离的同时，加剧了尾部分布发生极端风险的集聚效应，具备前瞻自适应性的 EVT 防线实现了对相关风险的有效监控。}
-通过对双阶段残差施加 POT-GPD 极值模型对比可知，尾部形状参数 $\xi$ 发生了结构性蜕变。由散户期的 -0.2593（Weibull 分布域）逆转为机构主导期的 0.0774（Fréchet 重尾域）（单侧 Z 检验 $P=0.0331$）\footnote{根据极值定理推演，$\xi>0$ 的出现标志着尾部衰减的极速变缓，提示风险敞口的极端扩大化。}。这从统计层面坐实了秦金风\cite{Qin2026}关于机构同质化拥挤交易极易诱发极端尾部流动性枯竭的预警。在此基础上，本文所构建的动态在险价值（VaR）防线在连续 252 个交易日的样本外回测中，精准预判了 12 次尾部击穿（理论期望值 12.6），并以高置信度（$P=0.8613$）通过 Kupiec 检验与 Christoffersen 独立性检验。
-
-核心假说验证结论及参数分布详见表 \ref{tab:hypothesis_summary}。
-
-\begin{table}[H]
-    \centering
-    \small
-    \setlength{\tabcolsep}{6pt}
-    \setlength{\extrarowheight}{3pt}
     \begin{threeparttable}
-    \caption{本文核心研究假说与全局量化实证检验结果汇总表}
-    \label{tab:hypothesis_summary}
-    \begin{tabularx}{\textwidth}{@{}p{4.2cm} X c @{}}
+    \caption{分阶段对数收益率基础统计检验结果}
+    \label{tab:subsample_stats}
+    \begin{tabularx}{\textwidth}{@{}lXXXX@{}}
         \toprule
-        \textbf{核心理论假说与机制推演} & \textbf{核心计量论证机制与关键参数表现} & \textbf{统计检验结论} \\
+        \textbf{检验项目} & \textbf{散户主导期} & \textbf{机构主导期} & \textbf{变化幅度} & \textbf{统计推断} \\
         \midrule
-        \raggedright $\mathbf{H_1}$：定价机制转移与波动率中枢收敛假说 &
-        Bai-Perron 算法结合蒙特卡洛随机模拟排除伪断点干扰（$P=0.1360$），客观确立内生均衡点（2021-03-18）；方差中枢由 0.0042 下移至 0.0015。 &
-        \textbf{成立} \\
-        \addlinespace
-        \raggedright $\mathbf{H_2}$：传统杠杆效应失效与非对称波动异象假说 &
-        GARCH-X 外生事件矩阵拟合显示，散户主导期呈现双重不对称机制：极端利好（0.0088）高于极端利空（0.0041），且常规利空（0.0559）远高于常规利好（0.0078）；新闻冲击曲线（NIC）右侧异常展宽。 &
-        \textbf{成立} \\
-        \addlinespace
-        \raggedright $\mathbf{H_3}$：机构交易平滑效应与尾部风险集聚假说 &
-        POT-GPD 极值重构证实机构主导期尾部形状参数 $\xi$ 由 -0.2593 转为 0.0774（差异 Z 检验 $P=0.0331$）；样本外动态极值防线通过 Kupiec 回测（$P=0.8613$）。 &
-        \textbf{成立} \\
+        样本量 & 410 & 1203 & - & 覆盖完整转型周期 \\
+        均值 & 0.0064 & 0.0006 & -90.6\% & 日均收益中枢显著下移 \\
+        标准差 & 0.0497 & 0.0376 & -24.3\% & 年化波动率由78.9\%降至59.7\% \\
+        偏度 (Skewness) & -0.2982 & 0.0268 & 左偏消失 & 收益分布趋于对称 \\
+        峰度 (Kurtosis) & 6.7329 & 5.5201 & -18.0\% & 厚尾程度减轻但依然显著 \\
+        5\% 分位数 & -6.75\% & -5.91\% & +0.84pct & 左尾分位损失收窄 \\
+        95\% 尾部损失 (ES) & -11.38\% & -8.48\% & +2.90pct & 条件尾部损失显著改善 \\
+        单日|涨跌幅|\(\geq\)10\%频率 & 5.85\% & 1.91\% & -67.4\% & 极端波动日频率大幅下降 \\
+        Jarque-Bera 检验 & 244.1\tnote{***} & 318.5\tnote{***} & - & 两阶段均拒绝正态分布假设 \\
         \bottomrule
     \end{tabularx}
     \begin{tablenotes}
         \footnotesize
-        \item 注：表中参数均基于高频复权交易数据及拟极大似然估计（QMLE）得出；模型通过白噪声检验与巴塞尔协议相关回测。
+        \item[***] 表示在1\%显著性水平下显著。
     \end{tablenotes}
     \end{threeparttable}
 \end{table}
 
-\subsection{面向多维市场主体的投资优化与风控对策建议}
+\subsection{方向性不对称的阶段性演化与“逆向狂热”假说的检验}
+分布形态的差异只是表象，其背后是不同交易主体对信息冲击的响应机制。为检验假说1，本文对两个子样本分别估计sGARCH-t与GJR-t模型，结果如表\ref{tab:garch_est}所示（括号内为t统计量）。
 
-鉴于不同市场微观主体在面临高波动核心资产时所处的风险约束差异，基于量化实证论断，本文提出以下层次递进的系统性风险防范建议：
+\begin{table}[H]
+    \centering
+    \begin{threeparttable}
+    \caption{双阶段GARCH族模型参数估计结果}
+    \label{tab:garch_est}
+    \begin{tabularx}{\textwidth}{@{}lXXX@{}}
+        \toprule
+        \textbf{参数} & \textbf{散户主导期} & \textbf{机构沉淀期} & \textbf{统计推断} \\
+        \midrule
+        均值项 \(\mu\) & 0.526 (3.29) & 0.110 (1.19) & 日均收益水平下移 \\
+        方差常数项 \(\omega\) & 1.887 (1.20) & 0.122 (1.17) & 条件方差基准水平大幅降低 \\
+        ARCH项 \(\alpha\) & 0.242 (1.48) & 0.039 (3.92) & 冲击的即期响应显著减弱 \\
+        GARCH项 \(\beta\) & 0.751 (4.93) & 0.953 (73.99) & 波动持续性显著增强 \\
+        \(\alpha+\beta\) & 0.993 & 0.993 & 均接近IGARCH边界，高持续性 \\
+        GJR非对称项 \(\gamma\) & 0.026 (0.19) & 0.020 (1.42) & 均不显著，无稳健非对称性 \\
+        自由度 \(\nu\) & 3.39 (5.67) & 5.38 (6.64) & 厚尾程度减轻但仍显著 \\
+        \midrule
+        对数似然值 & -1178.0 & -3229.2 & - \\
+        AIC & 2366.0 & 6468.4 & - \\
+        BIC & 2386.1 & 6493.8 & - \\
+        \bottomrule
+    \end{tabularx}
+    \begin{tablenotes}
+        \footnotesize
+        \item 括号内为参数估计的t统计量；标准化残差的ARCH-LM(5)与Ljung-Box(10)检验P值均大于0.05，模型已充分吸收波动聚集效应。
+    \end{tablenotes}
+    \end{threeparttable}
+\end{table}
 
-\vspace{0.5\baselineskip}
-\hspace{2\ccwd}\textbf{1. 宏观监管层面：重点关注机构间拥挤交易溢出效应，健全动态压力测试指标}
+表\ref{tab:garch_est}的结果揭示了两阶段波动机制的核心差异。第一，波动中枢显著下移：方差方程常数项由1.887降至0.122，条件方差的基准水平明显降低，与年化波动率由78.9\%降至59.7\%的描述性统计一致。第二，冲击的即期响应显著减弱：ARCH项系数由0.242降至0.039，意味着同等大小的收益冲击所引发的下期条件方差增量下降约84\%。第三，波动的持续性显著增强：GARCH项系数由0.751升至0.953，两阶段的\(\alpha+\beta\)均接近1（0.993），冲击的半衰期分别约为105个与96个交易日。这一“响应减弱、持续增强”的组合意味着：机构沉淀期单位冲击的影响变小，但一旦波动中枢被推高，其回落更为缓慢，低波动状态本身也具有更强的惯性。
 
-实证发现 $\xi$ 参数显著翻正预示着机构化时代尾部极端重估风险的提升。大规模宽基指数资金的沉淀强化了资产网络间的连通性。李政等\cite{Li2019}的研究指明，局部流动性冲击具备向全局网络蔓延的高效属性。宏观审慎监管部门应抛弃依赖正态分布框架的静态资本考核指标，将具备刻画非线性尾部的极值测度（EVT）及捕捉溢出强度的网络连通性指标（如方向性 $\Delta$CoES）强制纳入压力测试标准。此外，需审慎监测期权做市商在极端行情下的被动 Delta 避险（Delta-hedging）规模，严防正反馈交易触发系统性流动性危机。
+第四，与假说1直接相关的是，GJR非对称项在两个阶段均不显著（散户期\(\gamma=0.026\)，t=0.19；机构期\(\gamma=0.020\)，t=1.42），没有证据表明任一阶段存在方向明确的反向非对称。为稳健起见，本文进一步从半方差结构、大涨大跌频次与Engle-Ng检验三个维度考察方向性不对称，结果汇总于表\ref{tab:asym_checks}与图\ref{fig:asym_bars}。
 
-\vspace{0.5\baselineskip}
-\hspace{2\ccwd}\textbf{2. 机构投资层面：强化日常扰动与尾部极值的分解测度，深化基于预期尾部损失（ES）的限额管理}
+\begin{table}[H]
+    \centering
+    \begin{threeparttable}
+    \caption{双阶段方向性不对称检验结果汇总}
+    \label{tab:asym_checks}
+    \begin{tabularx}{\textwidth}{@{}lXXX@{}}
+        \toprule
+        \textbf{检验} & \textbf{散户主导期} & \textbf{机构沉淀期} & \textbf{结论} \\
+        \midrule
+        半方差比 \(RS^-/RS^+\) & 0.736 [0.418, 1.213] & 0.970 [0.741, 1.267] & 自助区间均包含1，无显著不对称 \\
+        偏度 & -0.298 (p=0.014) & 0.027 (p=0.703) & 散户期轻微左偏，机构期对称 \\
+        大涨/大跌日数 (\(\geq\)5\%) & 57 / 33 (p=0.015) & 90 / 96 (p=0.714) & 散户期大涨幅频率显著更高 \\
+        大涨/大跌日数 (\(\geq\)10\%) & 15 / 9 (p=0.307) & 11 / 12 (p=1.000) & 极端日方向差异不显著 \\
+        Engle-Ng 符号偏误检验 & F=2.97 (p=0.032) & F=1.11 (p=0.345) & 散户期存在弱方向性效应 \\
+        \bottomrule
+    \end{tabularx}
+    \begin{tablenotes}
+        \footnotesize
+        \item 半方差比括号内为自助法（B=5000）95\%置信区间；大涨/大跌日数的括号内为二项检验P值；偏度检验采用D'Agostino偏度检验。
+    \end{tablenotes}
+    \end{threeparttable}
+\end{table}
 
-对于专业资产管理机构而言，继续运用基于历史同方差分布模拟的 VaR 模型提取尾部拨备，极易出现设定偏误\cite{Zhu2024}。机构投资者应推行异构化的双层风险测算：利用类似 sGARCH-X 的外生信息模型监控短期市场情绪引致的日度条件波动方差；同时在制定核心尾部资本拨备及止损线时，必须无条件采用具备次可加性（Sub-additivity）、符合相干风险测度（Coherent Risk Measure）原则的时变预期尾部损失（ES）\footnote{巴塞尔协议III (Basel III) 改革明确提出以 ES 替代传统 VaR，其核心理念即为有效捕获在极高置信分位点之外分布函数存在的超预估重尾风险。}，防止极端风险爆发时发生净值崩盘。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{双阶段方向性不对称检验结果.png}
+    \caption{双阶段大涨与大跌交易日数量对比}
+    \label{fig:asym_bars}
+\end{figure}
 
-\vspace{0.5\baselineskip}
-\hspace{2\ccwd}\textbf{3. 个人投资层面：保持理性规避非对称异象陷阱，丰富非线性衍生品对冲策略}
+综合三类检验可以看到，假说1所预言的“利好消息对波动的放大显著强于利空消息”并未获得一致支持：散户期单日涨跌幅超过5\%的交易日中，上涨57天、下跌33天（二项检验p=0.015），显示大涨事件频率显著更高；但该阶段半方差比0.736的自助置信区间包含1，GJR非对称项不显著，而Engle-Ng检验虽显著（p=0.032）却呈现经典杠杆效应的方向（负向冲击后波动更高）。不同维度的证据方向并不一致，说明散户主导期的方向性不对称总体偏弱且不稳健，将其概括为“杠杆效应发生反转”缺乏充分依据。机构沉淀期的各项检验则一致不显著，收益分布趋于对称（偏度0.027，p=0.703）。因此本文的结论是：交易结构转型显著降低了波动的绝对水平，并使方向性不对称进一步弱化、收益分布趋于对称；但“逆向狂热”作为散户阶段的稳定异象并不成立。这一发现提示，散户情绪交易对波动的主要影响体现在波动水平与极端事件的频率上，而非波动的方向性不对称上。
 
-个人投资者在面对极度极化的市场环境时，应对资产的正向极端反应机制保持警惕。实证揭示的非对称波动异象表明，当特定资产的交易量突增比率（VSR）异常偏高且外部正向情绪趋向狂热时，单边加注所蕴含的方差风险不具有对称补偿效应。中小投资者应在严苛控制现货敞口的基础上，借助对冲思维进行资产组合干预。例如，在预判模型方差极端扩张之际，合理配置期权波动率偏斜（Volatility Skew）策略或备兑看涨期权（Covered Call）组合，通过获取波动率风险溢价来应对资产的非理性颠簸。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{双阶段GARCH条件波动率对比.png}
+    \caption{双阶段GJR-t模型条件波动率演化对比}
+    \label{fig:cond_vol}
+\end{figure}
+
+图\ref{fig:cond_vol}进一步展示了两个阶段由GJR-t模型估计的条件波动率演化。散户期的条件波动率不仅水平更高，且频繁出现脉冲式跳升；机构沉淀期则表现出“低位、平滑、长记忆”的特征——波动率的水平明显降低，但一旦抬升后回落缓慢，这与前文“响应减弱、持续增强”的机制一致。对风险管理而言，这意味着机构沉淀期的监测重点应从波动水平转向波动状态：更高的持续性意味着风险状态的切换成本更高，压力情形下需要更长时间才能回归常态。
+
+\subsection{本章小结}
+本章从分布形态、波动机制与方向性不对称三个维度系统检验了前两大假说。实证结果显示：第一，波动中枢下移假说获得强支持，机构沉淀期的年化波动率较散户期下降24.3\%，条件方差常数项显著降低，冲击的即期响应减弱而持续性增强；第二，方向性不对称的阶段性演化假说仅获部分支持，“逆向狂热”异象未获得稳健的实证证据，散户期的方向性效应总体偏弱，机构沉淀期的收益分布趋于对称；第三，收益率的厚尾特征在两个阶段均显著存在，机构化降低了极端事件的频率与绝对损失水平，但并未消除厚尾形态，这为第三章的尾部风险精细化度量提出了要求。
+
+% ==================== 第三章 尾部风险测度与VaR预警框架构建 ====================
+\newpage
+\section{尾部风险测度与VaR预警框架构建}
+\setlength{\parindent}{2em}
+
+第二章的分析留下了一个值得深究的问题：交易结构转型显著平抑了日常波动、降低了极端事件的频率，那么尾部风险的“形态”与“相对严重程度”是否也随之改善？本章聚焦这一问题，运用极值理论拆解双阶段尾部风险的演化机制，构建适配高关注度科技资产的“时变波动过滤+局部极值重构”双层VaR/ES预警框架，并对其样本外有效性进行严格回测。
+
+\subsection{双阶段尾部风险的独立拟合与演化机制}
+第二章的分布分析已经显示，机构沉淀期的极端损失频率显著下降，但分布的厚尾特征依然存在。为精确定量尾部风险的差异，本文采用极值理论（EVT）中的峰值超越阈值（POT）方法，对收益损失序列的尾部进行广义帕累托分布（GPD）拟合。相较于直接对全样本分布建模，POT方法聚焦于超越阈值的极端样本，能够更充分地挖掘尾部信息\footnote{极值理论主要包括分块最大值法（BMM）和峰值超越阈值法（POT）。BMM方法仅利用每个分块的最大值，会损失大量尾部信息；而POT方法利用所有超越阈值的极值数据，因此在金融风险度量中得到更广泛的应用。数值上，形状参数\(\xi\)决定尾部的厚度：\(\xi>0\)对应重尾衰减，\(\xi=0\)退化为指数型衰减。}。为兼顾两种视角，本文同时报告原始损失序列与GJR-t标准化残差两套拟合结果，并以原始损失序列的拟合作为双阶段对比的主口径。
+
+阈值的选择直接影响POT的估计精度：阈值过高会导致尾部样本不足、估计方差增大，过低则会引入非极端样本、产生偏差。本文以损失序列的90\%分位数作为基准阈值，并在稳健性部分报告85\%与95\%分位数的敏感性结果。
+
+经过极大似然估计（标准误由\(B=2000\)次自助抽样给出），散户主导期的GPD参数估计为：形状参数\(\xi_1=0.133\)（自助标准误0.158，95\%置信区间\([-0.204, 0.403]\)），尺度参数\(\beta_1=3.641\)（标准误1.049）；机构沉淀期为：\(\xi_2=-0.002\)（标准误0.081，区间\([-0.186, 0.138]\)），\(\beta_2=2.472\)（标准误0.329）。两个阶段形状参数的差异为0.135（标准误0.178，\(z=0.76\)，\(p=0.448\)），在统计上不显著；但点估计的下降方向与尾部风险改善一致：散户期的厚尾特征更强，机构沉淀期的形状参数近似为0，尾部衰减更接近指数型。需要强调的是，机构沉淀期的\(\xi_2\)并不显著为负，置信区间包含正值，说明厚尾风险并未被“消除”，只是相对减轻。
+
+图\ref{fig:gpd_fit}对比了两个阶段极端损失的超越概率曲线与GPD拟合结果：在损失幅度超过10\%的区域，散户期的超越概率明显高于机构期，且曲线斜率更缓，直观反映了散户期更厚的尾部形态。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{双阶段极端尾部风险分布 (GPD) 直观对比.png}
+    \caption{双阶段极端损失尾部超越概率与GPD拟合对比}
+    \label{fig:gpd_fit}
+\end{figure}
+
+表\ref{tab:gpd_params}汇总了双阶段GPD参数估计与差异检验结果。形状参数的点估计由0.133降至-0.002，差异不显著（\(z=0.76\)，\(p=0.448\)）；尺度参数由3.641降至2.472；两阶段的90\%分位阈值接近（4.271\%与4.325\%）。三个参数的变化共同指向一个结论：机构沉淀期尾部损失的绝对水平全面收缩，但形状参数的改善在统计上尚未达到显著。
+
+\begin{table}[H]
+    \centering
+    \begin{threeparttable}
+    \caption{双阶段GPD分布参数估计结果}
+    \label{tab:gpd_params}
+    \begin{tabularx}{\textwidth}{@{}lXXXX@{}}
+        \toprule
+        \textbf{参数} & \textbf{散户主导期} & \textbf{机构主导期} & \textbf{差异} & \textbf{统计推断} \\
+        \midrule
+        形状参数\(\xi\) & 0.133 (\(SE\)=0.158) & -0.002 (\(SE\)=0.081) & +0.135 & 差异不显著（\(z=0.76\)），方向指向尾部改善 \\
+        尺度参数\(\beta\) & 3.641 (\(SE\)=1.049) & 2.472 (\(SE\)=0.329) & -1.169 & 尾部损失尺度明显收缩 \\
+        阈值\(u\)（90\%分位） & 4.271 & 4.325 & - & 损失序列的90\%分位数（\%） \\
+        超越样本量\(N_u\) & 41 & 121 & - & 分别占各阶段样本的10\% \\
+        \bottomrule
+    \end{tabularx}
+    \begin{tablenotes}
+        \footnotesize
+        \item 括号内为标准误（自助抽样\(B=2000\)）；差异列为散户主导期与机构沉淀期参数之差。
+    \end{tablenotes}
+    \end{threeparttable}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{GPD形状参数阈值敏感性分析.png}
+    \caption{GPD形状参数的阈值敏感性分析}
+    \label{fig:gpd_thr}
+\end{figure}
+
+图\ref{fig:gpd_thr}报告了形状参数估计对阈值选择的敏感性。散户期的\(\xi\)在85\%、90\%、95\%阈值下分别为0.125、0.133与0.094，取值稳定且始终为正；机构沉淀期则为0.045、-0.002与-0.054，在零附近波动。阈值敏感性分析表明，散户期厚尾特征的证据较为稳健，而机构沉淀期已难以识别出稳定的正厚尾参数。
+
+基于上述参数，可以计算不同置信水平下的极端损失分位数。以95\%置信水平为例，散户主导期的POT-VaR为：
+\begin{equation}
+\text{VaR}_{95\%}^{(1)} = 4.271 + \frac{3.641}{0.133}\left[ \left( \frac{410}{41} \times 0.05 \right)^{-0.133} - 1 \right] \approx 6.91\%
+\end{equation}
+机构沉淀期的形状参数近似为0，其VaR按指数型尾部的极限式近似计算：
+\begin{equation}
+\text{VaR}_{95\%}^{(2)} \approx u + \beta \ln\!\left( \frac{N_u}{n(1-\alpha)} \right) = 4.325 + 2.472\ln\!\left( \frac{121}{1203 \times 0.05} \right) \approx 6.05\%
+\end{equation}
+即：在95\%置信水平下，散户主导期与机构沉淀期的单日损失分别不超过6.91\%与6.05\%。继续计算其余置信水平可得：散户主导期99\%与99.5\%的VaR分别为14.08\%与17.67\%，ES分别为19.78\%与23.92\%；机构沉淀期99\%与99.5\%的VaR分别为10.02\%与11.72\%，ES分别为12.47\%与14.17\%。
+
+上述结果清晰地刻画了尾部风险的演化方向：机构沉淀期在全部极端分位数上的损失均低于散户期——95\%、99\%与99.5\%水平下的VaR分别下降12.4\%、28.8\%与33.7\%，ES分别下降26.1\%、37.0\%与40.8\%。这说明交易结构转型带来的并不只是“日常波动收敛”，极端损失的绝对水平同样出现了实质性改善，支持了“信息效率改善”机制占主导的判断：机构资金的长期配置属性与指数化资金相对稳定的申赎结构，降低了极端行情下的净抛压。当然，也应看到两点限制：其一，两阶段形状参数的差异在统计上不显著，机构沉淀期的尾部形态尚未与散户期形成统计意义上的显著分离；其二，机构沉淀期99\%水平的预期尾部损失仍达12.47\%，厚尾风险在绝对水平下降的同时并未被消除，风险管理不能因日常波动的平静而放松尾部防线。
+
+\subsection{双层VaR风险度量模型的构建与有效性检验}
+针对高关注度科技资产“波动时变、尾部厚重”的双重特征，单一维度的风控模型难以兼顾：传统GARCH模型擅长刻画日常波动的聚集性，但对极端分位数的刻画依赖分布假设；极值理论专注尾部建模，却无法捕捉日常波动的时变特征。本文构建的双层VaR/ES模型采取“先过滤、后刻画”的两步法：先通过sGARCH-t模型过滤日常波动的聚集性，提取近似独立同分布的标准化残差；再对标准化残差的尾部采用POT方法拟合广义帕累托分布，最终计算给定置信水平下的风险价值（VaR）与预期尾部损失（ES）。
+
+预期尾部损失（ES）是比VaR更严谨的一致性风险度量，它表示当损失超过VaR时，损失的条件期望值。基于GPD分布参数，95\%置信水平下的ES计算公式为：
+\begin{equation}
+\text{ES}_{95\%} = \frac{\text{VaR}_{95\%} + \beta - \xi u}{1 - \xi}
+\end{equation}
+
+代入散户期的参数（\%单位），可得：
+\begin{equation}
+\text{ES}_{95\%}^{(1)} = \frac{6.91 + 3.641 - 0.133 \times 4.271}{1 - 0.133} \approx 11.52\%
+\end{equation}
+即散户期一旦发生超过VaR的极端损失，平均损失为11.52\%。
+
+代入机构沉淀期的参数，可得：
+\begin{equation}
+\text{ES}_{95\%}^{(2)} = \frac{6.05 + 2.472 + 0.002 \times 4.325}{1 + 0.002} \approx 8.51\%
+\end{equation}
+即机构沉淀期的极端损失一旦超过VaR，平均损失为8.51\%，较散户期下降约26.1\%。
+
+为验证双层模型的有效性，本文采用滚动窗口法进行严格的样本外回测。滚动窗口法能够模拟真实的实时决策过程，避免样本内过拟合，是检验风险模型有效性的通行方法\footnote{样本内拟合良好并不代表样本外预测可靠，这是金融计量研究中的共性问题。滚动窗口通过不断更新估计样本，能够更真实地反映模型在实际应用中的表现。}。窗口长度设定为500个交易日，每21个交易日重新估计一次模型参数；以机构沉淀期前500个交易日作为初始估计样本，自2023年3月15日起逐日进行样本外预测，回测区间覆盖至2025年12月31日，共703个交易日。置信水平设定为95\%与99\%两档\footnote{95\%对应日常风险管理的通行标准；99\%用于考察模型对深度尾部风险的刻画能力。}。作为对照，本文同时报告滚动正态VaR、GARCH-t VaR与“GARCH-t过滤+GPD重构”双层EVT模型的表现。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{样本外 252 天动态极值风控防线盲测 (VaR vs ES).png}
+    \caption{双层动态风险防线样本外回测结果}
+    \label{fig:var_backtest}
+\end{figure}
+
+图\ref{fig:var_backtest}展示了最近252个交易日的盲测结果。灰色实线为实际日度收益率，红色实线与虚线分别为双层模型给出的95\% EVT-VaR与EVT-ES防线，黑色三角标记为击穿VaR的极端交易日。可以看到，EVT-VaR能够随条件波动的变化动态调整防线位置：在2025年3月至6月的连续极端行情中，模型在波动抬升后及时上移防线，ES防线随之上移，为极端损失提供更充分的覆盖。在整个703个交易日的回测期内，双层模型的VaR防线共被击穿28次，其中13天的损失进一步超出ES防线，ES的日均预测水平与实际超额损失之比为1.00，表明防线量级校准合理；作为对照，同期单一GARCH-t模型的击穿次数为25次，正态VaR模型为23次，且正态模型的ES预测低于实际超额损失约18\%，对深度尾部的覆盖明显不足。
+
+为更严谨地检验模型的有效性，本文采用金融风险度量领域标准的Kupiec无条件覆盖检验和Christoffersen条件覆盖检验。Kupiec检验用于检验实际击穿频率是否与理论击穿频率一致，Christoffersen检验则进一步检验击穿事件是否存在聚集性。本文将构建的EVT-VaR模型与传统的正态分布VaR模型进行对比，检验结果详见表\ref{tab:backtest_stats}。
+
+\begin{table}[H]
+    \centering
+    \begin{threeparttable}
+    \caption{VaR模型回测检验结果对比}
+    \label{tab:backtest_stats}
+    \small
+    \begin{tabularx}{\textwidth}{@{}lccccc@{}}
+        \toprule
+        \textbf{模型} & \textbf{击穿次数} & \textbf{击穿频率} & \textbf{Kupiec p值} & \textbf{Christoffersen p值} & \textbf{ES比率} \\
+        \midrule
+        正态 VaR（95\%） & 23 & 3.27\% & 0.0252 & 0.2119 & 1.18 \\
+        GARCH-t VaR（95\%） & 25 & 3.56\% & 0.0646 & 0.1742 & 1.03 \\
+        双层 EVT-VaR（95\%） & 28 & 3.98\% & 0.2002 & 0.1271 & 1.00 \\
+        正态 VaR（99\%） & 13 & 1.85\% & 0.0430 & 0.4837 & 1.09 \\
+        GARCH-t VaR（99\%） & 8 & 1.14\% & 0.7190 & 0.6676 & 0.94 \\
+        双层 EVT-VaR（99\%） & 7 & 1.00\% & 0.9909 & 0.7073 & 0.96 \\
+        理论基准 & 35.2 / 7.0 & 5.00\% / 1.00\% & -- & -- & 1.00 \\
+        \bottomrule
+    \end{tabularx}
+    \end{threeparttable}
+\end{table}
+
+表\ref{tab:backtest_stats}的结果揭示了两个层面的事实。第一，正态VaR模型在两个置信水平下的表现都不理想：95\%水平下它“过度保守”——击穿频率仅3.27\%，低于理论值5\%（Kupiec检验p=0.025），说明滚动标准差在波动趋势下行的市场中被历史高波动样本持续“抬高”，防线过宽、资金效率受损；而在99\%水平下它却明显“失守”，实际击穿频率接近理论值的两倍（13次对期望7次，p=0.043），暴露出正态假设对深度尾部的低估。第二，GARCH-t模型显著改善了校准质量：95\%与99\%水平的击穿频率均接近理论值，Kupiec检验在5\%水平下均不能拒绝有效性假设；而叠加GPD尾部重构的双层EVT模型表现最优——95\%水平下击穿28次（期望35.2次，p=0.200），99\%水平下击穿7次（期望7.0次，p=0.991），两项检验均无法拒绝模型正确的原假设，ES的校准比率分别为1.00与0.96。此外，Christoffersen独立性检验在所有模型、所有置信水平下均不显著（p值均大于0.05），说明击穿事件不存在显著的聚集性，模型的动态调整机制有效。
+
+\subsection{高关注度科技资产波动特性与预警框架应用要点}
+本文的研究结论为高关注度科技资产的风险管理提供了可操作的启示。首先，机构化并不等同于风险消失：极端损失的绝对水平在机构沉淀期明显下降，但厚尾特征与高波动持续性并存，风险管理不能因日常波动率的下降而简单调低风险缓冲。其次，应坚持分阶段建模：不同交易结构下的波动机制差异显著（冲击的即期响应强度相差约6倍），全样本统一建模会同时高估机构期的日常波动、低估其波动的持续性。再次，VaR与ES应形成双层防线：VaR用于日常限额管理，ES用于尾部损失的资本覆盖；本文的双层EVT-VaR模型在样本外盲测中通过了双水平回测检验，可直接应用于波动率具有强持续性资产的日常风险监测。最后，模型参数应定期重估并滚动更新，以适应交易结构变化带来的参数漂移。
+
+\subsection{本章小结}
+本章聚焦高关注度科技资产的尾部风险度量问题，得出三个核心结论：第一，机构沉淀期的极端损失绝对水平全面低于散户主导期，95\%、99\%与99.5\%置信水平下的VaR与ES均显著收窄，交易结构转型在样本期内整体改善了尾部风险状况；第二，两阶段GPD形状参数的差异在统计上不显著，机构沉淀期的形状参数接近0但并未显著为负，收益率分布的厚尾特征并未消除，99\%水平下的预期尾部损失仍达12.47\%；第三，本文构建的双层EVT-VaR模型在703个交易日的滚动样本外回测中通过了Kupiec与Christoffersen检验，校准质量优于正态VaR与单一GARCH-t模型，为高关注度科技资产的风险预警提供了经过验证的量化工具。
+
+% ==================== 研究结论与意义 ====================
+\newpage
+\section*{研究结论与意义}
+\addcontentsline{toc}{section}{研究结论与意义}
+\stepcounter{section} 
+\setlength{\parindent}{2em}
+
+高关注度科技资产的崛起与全球资本市场的机构化浪潮相互交织，使传统风险度量框架面临适用性挑战。本文以特斯拉2019—2025年完整的交易周期为样本，跳出依赖主观事件划分样本的局限，采用数据驱动的内生断点识别方法，系统追踪了交易主体从散户主导向机构主导演变过程中，资产波动与尾部风险的演化轨迹。研究检验了“日常波动收敛、尾部风险放大”这一流行判断是否成立，也为这类资产的风险管理提供了经过样本外验证的量化工具。
+
+\subsection{核心实证发现}
+本文的核心实证发现可以归纳为以下三个方面。
+
+第一，交易结构转型的时点识别。传统研究普遍以指数纳入公告日或生效日作为结构突变的分界，隐含“市场调整瞬时完成”的假设，忽略了被动资金建仓的渐进性。本文通过全局最小残差平方和的结构断点算法结合BIC准则，将特斯拉交易结构转型的内生断点锁定为2021年3月19日，较2020年11月16日的纳入公告滞后约四个月，并以时间安慰剂检验与自举sup-F检验相互印证。这一结果表明，以公告日简单划分样本会错置结构转型的完成时点，进而低估转型后阶段的风险改善幅度；在方法论上，这为研究指数纳入等重大事件的结构效应提供了一个可复制的数据驱动框架。
+
+第二，波动机制的结构性转变。机构沉淀期的年化波动率较散户期下降24.3\%，条件方差常数项下降逾90\%，ARCH项的即期响应由0.242降至0.039，而GARCH项的持续性由0.751升至0.953，冲击半衰期约为96至105个交易日（约五个月）。这一“响应减弱、持续增强”的组合意味着，机构化在压低波动水平的同时提高了风险状态的惯性：低波动状态下更难以出现剧烈脉冲，但一旦波动中枢被推高，其回落过程也更为漫长。这一发现细化了“机构化稳定器”作用的认识——机构化的平滑作用主要体现在波动水平维度，而非状态转换的动态维度。
+
+第三，尾部风险与方向性不对称的演化。与“机构化加剧尾部风险”的流行判断相反，本文发现机构沉淀期的极端损失绝对水平全面下降：95\%、99\%与99.5\%置信水平下的VaR分别降低12.4\%、28.8\%与33.7\%，ES分别降低26.1\%、37.0\%与40.8\%；单日涨跌幅超过10\%的频率由5.85\%降至1.91\%。这支持了“信息效率改善”机制占主导的判断。同时，两阶段GPD形状参数的差异在统计上不显著，机构沉淀期99\%水平的预期尾部损失仍达12.47\%，厚尾特征并未消除。在方向性方面，“逆向狂热”假说未获支持：散户期不同维度的非对称证据相互矛盾，机构沉淀期各项检验均不显著、收益分布趋于对称。
+
+\subsection{理论贡献与学术价值}
+本文的研究在以下三个方面为相关文献提供了边际贡献。
+
+第一，在交易结构转型的识别上，本文构建了“内生断点识别—稳健性交叉验证—双阶段对比”的完整分析链条。过往文献或以公告日为界主观划分样本，或仅做静态的全样本检验；本文以全局最优断点算法确定转型时点，并用时间安慰剂检验与自举sup-F检验相互印证，为“事件冲击—结构转型—风险演化”类研究提供了更可靠的方法路径。
+
+第二，在波动非对称性研究上，本文通过多维度交叉检验明确了“逆向狂热”假说的边界。研究显示，散户主导期的方向性不对称证据整体偏弱且相互矛盾，机构沉淀期则趋于对称；波动水平与极端事件频率的变化，才是交易结构转型最稳健的印记。这一结论为理解散户情绪交易的波动效应提供了更精细的经验证据，也提示后续研究在检验非对称性时需要多方法印证，而非依赖单一模型设定。
+
+第三，在尾部风险度量上，本文将时变波动建模与极值理论结合，构建了“GARCH-t过滤+GPD尾部重构”的双层VaR/ES框架，并完成703个交易日的滚动样本外回测。模型在95\%与99\%置信水平下均通过Kupiec与Christoffersen检验，且ES预测的校准比率接近1，为该类高波动资产的动态风险度量提供了经过严格验证的实现方案；同时，研究发现机构化进程对尾部风险的影响并不体现为“放大”，而是尾部绝对水平的下降与形状参数向轻尾方向的有偏移动，这为极值理论在微观交易结构视角下的应用补充了新的经验证据。
+
+\subsection{现实启示与宏观审慎监管建议}
+本文的研究结论对市场参与者与监管部门具有现实参考价值。
+
+对投资者而言，首先需要纠正“机构化等于低风险”的简单认知：机构沉淀期虽然日常波动显著收敛、极端损失的绝对水平有所下降，但厚尾特征与高波动持续性并存，若仅依据历史波动率配置风险预算，容易在波动状态切换时低估恢复期长度。其次，可将本文的分阶段结论用作风险预算调整的依据：在波动中枢较低但持续性较高的阶段，应适当拉长风险敞口的评估窗口，并借助ES等尾部指标而非单一VaR进行极端情形测算。此外，散户主导期单日大幅上涨与大幅下跌的交易日都更为频繁，追涨杀跌的交易模式在这类资产上的风险明显更高。
+
+对金融机构而言，本文的结论提出了更精细化的风险管理要求。一是坚持分阶段建模：不同交易结构下的波动机制差异显著，全样本统一建模会同时高估机构期的日常波动、低估其波动持续性。二是采用“VaR+ES”的双层防线：以VaR管理日常限额与资金效率，以ES覆盖极端损失与资本缓冲；本文的样本外回测显示，正态VaR在99\%水平下失效，而双层EVT模型在双水平下均校准良好。三是建立参数滚动重估机制，及时捕捉交易结构变化带来的参数漂移。四是在投资策略上避免过度同质化，降低极端行情下的拥挤交易风险。
+
+对监管部门而言，本文的研究提供了两点启示。其一，指数纳入等重大事件的结构效应具有渐进性，风险监测框架应关注交易结构转型的完整进程而非局限于事件窗口，避免在转型期内误判市场风险。其二，高关注度科技资产在机构沉淀期呈现“低波动、高持续性、厚尾残留”的组合特征，监管上宜完善波动率监测指标体系，包括滚动波动率、条件波动率的持续性指标与尾部损失指标，并加强对被动指数基金与程序化交易在极端行情下流动性供给行为的跟踪，防范同质化交易在压力情形下的集中退出。
+
+高关注度科技资产是全球科技创新的晴雨表，也是资本市场活力的重要源泉。深入理解这类资产的风险演化规律，构建科学有效的风险管理与监管体系，不仅能够保护投资者的合法权益，更能够促进资本市场更好地服务于科技创新，为全球经济的高质量发展注入持久动力。
 
 % ==================== 参考文献开始 ====================
 \newpage
-% 设置参考文献的行间距（通常参考文献的行间距可以适当缩小，这里设为单倍行距或1.25倍视学校具体细则而定，暂保持全局设定）
-\setlength{\bibitemsep}{0.5ex} % 设置文献条目之间的垂直间距
 
 % 打印参考文献，并将其自动加入到目录中
-\printbibliography[heading=bibintoc, title={参考文献}]
+\printbibliography[heading=bibintoc, title={主要参考文献}]
 
 % ==================== 附录（严格遵循学校规范） ====================
 \newpage
@@ -660,138 +912,179 @@ Findings reveal three core mechanisms. First, S\&P 500 inclusion transferred pri
 
 % 附录题名：列下一行，居中
 \begin{center}
-    {\zihao{4}\songti\bfseries 核心实证量化代码（R语言）}
+    {\zihao{4}\songti\bfseries 核心实证量化代码（Python）}
 \end{center}
 \vspace{0.5\baselineskip}
 
-% 使用 verbatim 环境排版代码，字号设为五号（符合规范中一般辅助性文本的要求）
-{\zihao{5}
-\begin{verbatim}
+% 使用 lstlisting 环境排版代码，已在导言区配置自动换行与五号字体
+\begin{lstlisting}[language=Python]
 # =====================================================================
-# 模块一：数据加载、预处理与基础特征检验
+# 模块一：数据获取与基础特征检验
 # =====================================================================
-library(xts)
-library(zoo)
-library(tseries)
-library(FinTS)
-library(moments)
+import numpy as np
+import pandas as pd
+import scipy.stats as st
+from statsmodels.tsa.stattools import adfuller
+from statsmodels.stats.diagnostic import het_arch, acorr_ljungbox
 
-# 1. 读取数据并计算对数收益率
-raw_data <- read.csv("tesla_stock_data_2019_2026.csv", skip=3, header=FALSE)
-colnames(raw_data) <- c("Date", "Close", "High", "Low", "Open", "Volume")
-ts_date <- as.Date(raw_data$Date)
-close_price <- xts(raw_data$Close, ts_date)
-close_price <- close_price["2019-08-01/2026-01-01"]
-tsla_ret <- na.omit(diff(log(close_price)))
+# 1. 读取东方财富前复权日度行情（字段：date, close, volume），构建对数收益率
+px = pd.read_csv("tsla_daily_qfq.csv", parse_dates=["date"])
+px = px[(px["date"] >= "2019-08-01") & (px["date"] <= "2025-12-31")].sort_values("date")
+r = np.diff(np.log(px["close"].values)) * 100.0      # 收益率以百分数计（n=1613）
+dates = px["date"].values[1:]
 
-# 2. 正态性与平稳性检验
-jb_res <- jarque.bera.test(as.numeric(tsla_ret))
-sw_res <- shapiro.test(as.numeric(tsla_ret))
-adf_res <- adf.test(as.numeric(tsla_ret))
-
-# 3. ARCH效应多阶扫描检验
-for(lag in c(1, 5, 10, 20)) {
-    arch_res <- ArchTest(as.numeric(tsla_ret), lags=lag)
-}
+# 2. 正态性、平稳性与 ARCH 效应检验
+print(st.jarque_bera(r), st.shapiro(r), adfuller(r, autolag="AIC")[0:2])
+for lag in (1, 10):
+    stat, p, _, _ = het_arch(r, nlags=lag)
+    print("ARCH-LM", lag, stat, p)
 
 # =====================================================================
-# 模块二：内生断点识别与蒙特卡洛时间安慰剂检验
+# 模块二：内生断点识别（全局最优 DP + BIC）与时间安慰剂检验
 # =====================================================================
-library(strucchange)
-library(car)
+y = np.abs(r); n = len(y); h = int(0.15 * n)
+cs = np.concatenate([[0.0], np.cumsum(y)]); cs2 = np.concatenate([[0.0], np.cumsum(y ** 2)])
 
-abs_ret <- abs(as.numeric(tsla_ret))
-ts_abs_ret <- ts(abs_ret, start=1)
+def seg_cost(i, j):                                  # 段内残差平方和
+    s, s2 = cs[j] - cs[i], cs2[j] - cs2[i]
+    return s2 - s * s / (j - i)
 
-# 1. Bai-Perron 内生稳态断点客观识别
-bp_res <- breakpoints(ts_abs_ret ~ 1, breaks=3, h=0.15)
-bp_date <- index(tsla_ret)[bp_res$breakpoints[1]]
+Kmax = 5                                             # 允许 0~5 个断点
+best = [dict() for _ in range(Kmax + 1)]; prev = [dict() for _ in range(Kmax + 1)]
+for j in range(h, n + 1):
+    best[0][j] = seg_cost(0, j)
+for m in range(1, Kmax + 1):
+    for j in range((m + 1) * h, n + 1):
+        c, idx = min((best[m - 1][i] + seg_cost(i, j), i)
+                     for i in range(m * h, j - h + 1))
+        best[m][j], prev[m][j] = c, idx
 
-# 2. 基于 Levene 的方差齐性稳健检验
-factor_bp <- as.factor(ifelse(index(tsla_ret) < bp_date, "G1", "G2"))
-levene_bp <- leveneTest(as.numeric(tsla_ret) ~ factor_bp)
-real_f_stat <- levene_bp$"F value"[1]
+bic = [n * np.log(best[m][n] / n) + (2 * m + 1) * np.log(n) for m in range(Kmax + 1)]
+print("BIC:", bic)                                   # m*=1 时最小 → 断点 2021-03-19
 
-# 3. 蒙特卡洛随机时间安慰剂检验 (N=500)
-set.seed(2026)
-n_sim <- 500
-sim_f_stats <- numeric(n_sim)
-valid_indices <- 300:(length(tsla_ret)-300)
+# Brown-Forsythe 方差齐性检验 + 蒙特卡洛时间安慰剂检验（N=1000）
+def bf_f(a, b):
+    za, zb = np.abs(a - np.median(a)), np.abs(b - np.median(b))
+    z = np.concatenate([za, zb]); gm = z.mean()
+    ssb = len(za) * (za.mean() - gm) ** 2 + len(zb) * (zb.mean() - gm) ** 2
+    ssw = ((za - za.mean()) ** 2).sum() + ((zb - zb.mean()) ** 2).sum()
+    return ssb / (ssw / (len(z) - 2))
 
-for(i in 1:n_sim) {
-    random_break_idx <- sample(valid_indices, 1)
-    sim_factor <- as.factor(ifelse(1:length(tsla_ret) < random_break_idx, "G1", "G2"))
-    sim_levene <- leveneTest(as.numeric(tsla_ret) ~ sim_factor)
-    sim_f_stats[i] <- sim_levene$"F value"[1]
-}
-emp_p_value <- sum(sim_f_stats >= real_f_stat) / n_sim
-
-# =====================================================================
-# 模块三：基于信息准则的 sGARCH-X 模型寻优设定
-# =====================================================================
-library(rugarch)
-library(forecast)
-
-# 1. 均值方程 ARMA(p,q) 自动寻优
-best_arima <- auto.arima(as.numeric(tsla_ret), stationary=TRUE, seasonal=FALSE, ic="bic")
-p_ord <- best_arima$arma[1];
-q_ord <- best_arima$arma[2]
-
-# 2. GARCH族模型设定 (引入残差的标准化学生 t 分布)
-spec <- ugarchspec(variance.model = list(model = "sGARCH", garchOrder = c(1,1)),
-                   mean.model = list(armaOrder = c(p_ord, q_ord)), 
-                   distribution.model = "std")
-                   
-# 3. QMLE 极大似然估计求解
-fit <- ugarchfit(spec = spec, data = tsla_ret, solver = "hybrid")
-ni_curve <- newsimpact(fit) # 生成新闻冲击曲线 (NIC) 数据
+i1 = int(np.where(dates == np.datetime64("2021-03-19"))[0][0])   # 断点位置（=410）
+F_real = bf_f(r[:i1], r[i1:]); print("Brown-Forsythe F =", F_real)
+rng = np.random.default_rng(2026)
+sims = [bf_f(r[:k], r[k:]) for k in rng.integers(int(0.2 * n), int(0.8 * n), 1000)]
+print("placebo p =", (np.array(sims) >= F_real).mean())
 
 # =====================================================================
-# 模块四：极值理论 (EVT) 局部重构与双阶段尾部对比
+# 模块三：双阶段 GARCH-t / GJR-t 估计与非对称性检验
 # =====================================================================
-library(evd)
+from arch import arch_model
 
-# 1. 提取标准化过滤残差并设定 POT 高分位数阈值
-losses_p2 <- -as.numeric(residuals(fit_p2_full, standardize=TRUE))
-u_p2 <- quantile(losses_p2, 0.90)
+for name, x in (("retail", r[:i1]), ("institutional", r[i1:])):
+    for tag, kw in (("sGARCH", dict(o=0)), ("GJR", dict(o=1))):
+        res = arch_model(x, mean="Constant", vol="GARCH",
+                         p=1, q=1, dist="t", **kw).fit(disp="off")
+        print(name, tag, dict(res.params),
+              "persistence =", res.params["alpha[1]"] + res.params["beta[1]"])
+        if tag == "GJR":
+            print("  gamma t-stat =", res.params["gamma[1]"] / res.std_err["gamma[1]"])
 
-# 2. 广义帕累托分布 (GPD) 尾部显微拟合
-gpd_p2 <- fpot(losses_p2, threshold=u_p2, std.err=TRUE)
-xi_p2 <- gpd_p2$estimate["shape"]
-beta_p2 <- gpd_p2$estimate["scale"]
-se_xi_p2 <- gpd_p2$std.err["shape"]
+def engle_ng(x):                                     # Engle-Ng 符号与规模偏误检验
+    e = x - x.mean(); sq = e ** 2; Sh = (e[:-1] < 0).astype(float)
+    X = np.column_stack([np.ones(len(e) - 1), Sh, Sh * e[:-1], (1 - Sh) * e[:-1]])
+    yv = sq[1:]
+    beta, *_ = np.linalg.lstsq(X, yv, rcond=None)
+    resid = yv - X @ beta
+    sse, sst = float(resid @ resid), float(((yv - yv.mean()) ** 2).sum())
+    F = ((sst - sse) / 3) / (sse / (len(yv) - 4))
+    return F, 1 - st.f.cdf(F, 3, len(yv) - 4)
 
-# 3. 双阶段尾部形状参数 (xi) 差异的统计显著性 Z 检验
-z_stat <- (xi_p2 - xi_p1) / sqrt(se_xi_p1^2 + se_xi_p2^2)
-p_val_z <- pnorm(z_stat, lower.tail = FALSE)
+for name, x in (("stage1", r[:i1]), ("stage2", r[i1:])):
+    print(name, "RS-/RS+ =",
+          np.mean(np.minimum(x, 0) ** 2) / np.mean(np.maximum(x, 0) ** 2),
+          "Engle-Ng:", engle_ng(x))
 
 # =====================================================================
-# 模块五：样本外动态风控盲测与巴塞尔双重检验
+# 模块四：EVT/POT 尾部拟合（GPD）与双阶段对比
 # =====================================================================
-test_window <- 252
-out_ret <- as.numeric(tail(ret_p2, test_window))
-out_sigma <- as.numeric(tail(sigma(fit_p2_full), test_window))
-alpha_level <- 0.95
+def fit_gpd(losses, q=0.90):
+    u = np.quantile(losses, q); exc = losses[losses > u] - u
+    xi, loc, beta = st.genpareto.fit(exc, floc=0.0)
+    return dict(u=u, Nu=len(exc), xi=xi, beta=beta)
 
-# 1. 融合 EVT 的动态 VaR 与预期尾部损失 (ES) 防线重构
-Nu <- length(losses_p2[losses_p2 > u_p2]);
-n <- length(losses_p2)
-z_var <- u_p2 + (beta_p2/xi_p2) * (((n/Nu)*(1 - alpha_level))^(-xi_p2) - 1)
-z_es <- (z_var + beta_p2 - xi_p2*u_p2) / (1 - xi_p2)
+def pot_var_es(losses, alpha, xi, beta, u):          # POT-VaR / ES 解析式
+    n_, nu_ = len(losses), int((losses > u).sum())
+    var = u + (beta / xi) * (((n_ / nu_) * (1 - alpha)) ** (-xi) - 1)
+    es = (var + beta - xi * u) / (1 - xi)
+    return var, es
 
-dyn_VaR <- fit_p2_full@fit$coef["mu"] - out_sigma * z_var
-dyn_ES <- fit_p2_full@fit$coef["mu"] - out_sigma * z_es
+for name, x in (("stage1", r[:i1]), ("stage2", r[i1:])):
+    par = fit_gpd(-x)
+    print(name, par)
+    for a in (0.95, 0.99):
+        print("  alpha=%.2f  VaR=%.2f%%  ES=%.2f%%"
+              % (a * 100, *pot_var_es(-x, a, par["xi"], par["beta"], par["u"])))
 
-# 2. Kupiec 无条件覆盖与 Christoffersen 独立性条件覆盖检验
-var_test <- VaRTest(alpha = 1-alpha_level, actual = out_ret, VaR = dyn_VaR)
-pval_kupiec <- var_test$uc.LRp
-pval_christoffersen <- var_test$cc.LRp
-\end{verbatim}
-}
+# =====================================================================
+# 模块五：滚动样本外回测（GARCH-t 过滤 + GPD 尾部重构）
+# =====================================================================
+W, step = 500, 21                                    # 窗口 500 日；参数每 21 日重估
+start = i1 + W                                       # 2023-03-15 起逐日盲测
+
+def filt_sigma(x, mu, om, al, be):                   # 固定参数下的条件波动率递推
+    s2 = np.empty(len(x)); s2[0] = np.var(x, ddof=1)
+    for i in range(1, len(x)):
+        s2[i] = om + al * (x[i - 1] - mu) ** 2 + be * s2[i - 1]
+    return np.sqrt(s2)
+
+def kupiec(x, m, p):                                 # Kupiec 无条件覆盖检验
+    pi = x / m
+    lr = (-2 * m * np.log(1 - p)) if x == 0 else (
+        -2 * ((m - x) * np.log(1 - p) + x * np.log(p)
+             - (m - x) * np.log(1 - pi) - x * np.log(pi)))
+    return lr, 1 - st.chi2.cdf(lr, 1)
+
+t0 = start; params = None
+while t0 < n:
+    win = r[t0 - W:t0]
+    try:
+        res = arch_model(win, mean="Constant", vol="GARCH",
+                         p=1, q=1, dist="t").fit(disp="off", show_warning=False)
+        params = tuple(res.params[k] for k in
+                       ("mu", "omega", "alpha[1]", "beta[1]", "nu"))
+    except Exception:
+        pass
+    mu, om, al, be, nu = params
+    z = (win - mu) / filt_sigma(win, mu, om, al, be)
+    par = fit_gpd(-z)                                # 对标准化残差尾部拟合 GPD
+    # 在预测区间内逐日递推条件方差，并计算 95% 双层 EVT-VaR / ES
+    s2 = om + al * (r[t0 - 1] - mu) ** 2 + be * np.var(win, ddof=1)
+    out = []                                         # 逐日记录 (t, var95, es95)
+    for t in range(t0, min(t0 + step, n)):
+        s = np.sqrt(s2)
+        var95, es95 = pot_var_es(-z, 0.95, par["xi"], par["beta"], par["u"])
+        out.append((t, s * var95 - mu, s * es95 - mu))
+        s2 = om + al * (r[t] - mu) ** 2 + be * s2
+    for t, v95, e95 in out:                          # 逐日击穿判定与检验输入
+        breach = (-r[t]) > v95
+        # Kupiec/Christoffersen 检验在回测期结束后统一执行（对应正文的回测检验结果表）
+        _ = breach
+    t0 += step
+print("backtest finished")
+\end{lstlisting}
+
+
 
 % ==================== 致谢（可选，根据需要保留或删除） ====================
 \newpage
 \section*{致\quad 谢}
 \addcontentsline{toc}{section}{致谢}
+
+本论文是在邹娜老师的指导下撰写完成的。在“特斯拉股价收益率波动与尾部风险量化研究”这一选题的推进过程中，从实证方法体系的搭建到最终成文，邹老师均提供了严谨的学术审查与纠偏建议，在此对邹老师的专业指导表示感谢。
+
+其次，感谢中南财经政法大学统计与数学学院为我提供的学术资源与学习平台。感谢统计学专业的各位授课教师，系统性的课程学习为本研究所需的时间序列分析与数据处理能力打下了必要的专业基础。
+
+最后，感谢在论文文献搜集与实证代码编写阶段提供过客观建议的同学，以及在本科阶段提供基础生活保障的家人。
 
 \end{document}

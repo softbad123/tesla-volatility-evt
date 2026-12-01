@@ -1,75 +1,75 @@
 # ============================================================
-#  02_breaks.R  --  Module 2: endogenous structural break
-#                   Bai-Perron + Levene + Monte-Carlo placebo
+#  02_breaks.R  --  Module 2: endogenous break, Brown-Forsythe,
+#                   Monte-Carlo time placebo
 # ============================================================
 
-abs_r  <- abs(as.numeric(ret))
+abs_r  <- abs(r)
 ts_abs <- ts(abs_r)
 
-## ---------------- 1. Bai-Perron, number of breaks chosen by BIC ----------------
-## m = 0 has no breakpoint object, so its BIC comes from the null regression.
+## ---------------- 1. global least-squares break, BIC selects m ----------------
 bic_null <- BIC(lm(abs_r ~ 1))
-bic_m    <- sapply(seq_len(MAX_BREAKS), function(m)
-  BIC(tryCatch(breakpoints(ts_abs ~ 1, breaks = m, h = H_TRIM),
-               error = function(e) breakpoints(ts_abs ~ 1, h = H_TRIM))))
+bic_m <- sapply(seq_len(MAX_BREAKS), function(m)
+  BIC(breakpoints(ts_abs ~ 1, breaks = m, h = H_TRIM)))
 bic_path <- c(bic_null, bic_m)
+m_best   <- which.min(bic_path) - 1L
 
-m_best <- which.min(bic_path) - 1L
-if (m_best < 1L) stop("BIC selects no break; the pipeline assumes >= 1 break.")
-bp_obj <- breakpoints(ts_abs ~ 1, breaks = m_best, h = H_TRIM)
+bp_obj  <- breakpoints(ts_abs ~ 1, breaks = max(m_best, 1L), h = H_TRIM)
+i1      <- bp_obj$breakpoints[1]
+bp_date <- dates[i1]
 
-bp_idx  <- bp_obj$breakpoints[1]
-bp_date <- index(ret)[bp_idx]
-
-## ---------------- 2. Levene test of variance homogeneity ----------------
-grp <- factor(ifelse(index(ret) < bp_date, "stage1", "stage2"))
-lv  <- leveneTest(as.numeric(ret) ~ grp)
-real_f <- as.numeric(lv[["F value"]][1])
-lv_p   <- as.numeric(lv[["Pr(>F)"]][1])
-
-var_by_stage <- tapply(as.numeric(ret), grp, var)
-
-## ---------------- 3. Monte-Carlo time placebo test (N = 500) ----------------
-set.seed(SEED)
-valid_idx  <- 300:(length(ret) - 300)
-sim_f      <- numeric(N_SIM)
-for (i in seq_len(N_SIM)) {
-  k   <- sample(valid_idx, 1)
-  g   <- factor(ifelse(seq_along(as.numeric(ret)) < k, "stage1", "stage2"))
-  sim_f[i] <- as.numeric(leveneTest(as.numeric(ret) ~ g)[["F value"]][1])
+## ---------------- 2. Brown-Forsythe (median-centred Levene) ----------------
+bf <- function(a, b) {
+  za <- abs(a - median(a)); zb <- abs(b - median(b))
+  z  <- c(za, zb); gm <- mean(z)
+  ssb <- length(za) * (mean(za) - gm)^2 + length(zb) * (mean(zb) - gm)^2
+  ssw <- sum((za - mean(za))^2) + sum((zb - mean(zb))^2)
+  c(F = ssb / (ssw / (length(z) - 2)))
 }
-emp_p <- sum(sim_f >= real_f) / N_SIM
 
-## ---------------- 4. Chow test at the prior announcement date ----------------
-prior_date <- as.Date("2020-11-16")
-chow <- tryCatch({
-  pt <- which.max(index(ret) >= prior_date)
-  ct <- sctest(abs_r ~ 1, type = "Chow", point = pt)
-  c(F = unname(ct$statistic), p = unname(ct$p.value))
-}, error = function(e) c(F = NA_real_, p = NA_real_))
+F_break <- bf(r[1:i1], r[(i1 + 1):n])[["F"]]
+p_break <- pf(F_break, 1, n - 2, lower.tail = FALSE)
 
-cat(sprintf("[02] BIC-selected breaks = %d | break date = %s\n", m_best, bp_date))
-cat(sprintf("     Levene F = %.2f (p = %.4f) | var %.4f -> %.4f\n",
-            real_f, lv_p, var_by_stage[1], var_by_stage[2]))
-cat(sprintf("     placebo: %d/%d random breaks exceed real F -> empirical p = %.4f\n",
-            sum(sim_f >= real_f), N_SIM, emp_p))
-cat(sprintf("     Chow at prior date %s: F = %.2f (p = %.4f)\n",
-            prior_date, chow["F"], chow["p"]))
+iA      <- which(dates >= ANNOUNCE)[1]
+F_ann   <- bf(r[1:(iA - 1)], r[iA:n])[["F"]]
+p_ann   <- pf(F_ann, 1, n - 2, lower.tail = FALSE)
+
+## ---------------- 3. Monte-Carlo time placebo, N = 1000 ----------------
+set.seed(SEED)
+ks  <- sample(floor(0.20 * n):floor(0.80 * n), N_SIM, replace = TRUE)
+sim <- vapply(ks, function(k) bf(r[1:k], r[(k + 1):n])[["F"]], numeric(1))
+emp_p <- mean(sim >= F_break)
+
+## ---------------- 4. stage subsamples and stage statistics ----------------
+r1 <- r[1:i1]; r2 <- r[(i1 + 1):n]
+
+stage_stats <- function(x) c(
+  n = length(x), mean = mean(x), sd = sd(x), ann_sd = sd(x) * sqrt(252),
+  skew = skewness(x), kurt = mean((x - mean(x))^4) / stats::var(x)^2,
+  q05 = as.numeric(quantile(x, 0.05))
+)
+
+cat(sprintf("[02] BIC path (m=0..%d): %s\n", MAX_BREAKS,
+            paste(sprintf("%.1f", bic_path), collapse = " / ")))
+cat(sprintf("     break at %s (obs %d, h=%.2f) | m* = %d\n", bp_date, i1, H_TRIM, m_best))
+cat(sprintf("     Brown-Forsythe at break:      F = %.2f (p = %.3g)\n", F_break, p_break))
+cat(sprintf("     Brown-Forsythe at announcement %s: F = %.2f (p = %.4f)\n", ANNOUNCE, F_ann, p_ann))
+cat(sprintf("     placebo (%d sims): %d exceed -> p = %.4f\n",
+            N_SIM, sum(sim >= F_break), emp_p))
+cat(sprintf("     stage1 n=%d sd=%.2f%% (ann %.1f%%) skew=%+.3f\n",
+            length(r1), sd(r1), sd(r1) * sqrt(252), skewness(r1)))
+cat(sprintf("     stage2 n=%d sd=%.2f%% (ann %.1f%%) skew=%+.3f\n",
+            length(r2), sd(r2), sd(r2) * sqrt(252), skewness(r2)))
 
 tab2 <- data.frame(
-  test      = c("Bai-Perron (BIC path)", "Chow (prior announcement)",
-                "Levene (stage split)", "Monte-Carlo placebo (N=500)"),
-  statistic = c(paste0("breaks=", m_best, "; BIC=", round(min(bic_path), 2)),
-                sprintf("F=%.2f", chow["F"]), sprintf("F=%.2f", real_f),
-                sprintf("emp. p=%.4f", emp_p)),
-  p_value   = c(NA, chow["p"], lv_p, emp_p),
-  decision  = c(paste("break at", bp_date), "reject stability",
-                "reject variance homogeneity",
-                ifelse(emp_p < 0.05, "reject random break",
-                       "cannot reject at 5%"))
+  test = c("Bai-Perron (BIC path)", paste0("Brown-Forsythe at ", bp_date),
+           paste0("Brown-Forsythe at ", ANNOUNCE),
+           sprintf("Monte-Carlo placebo (N=%d)", N_SIM)),
+  statistic = c(sprintf("m*=%d; BIC=%.2f", m_best, min(bic_path)),
+                sprintf("F=%.2f", F_break), sprintf("F=%.2f", F_ann),
+                sprintf("%d/%d exceed", sum(sim >= F_break), N_SIM)),
+  p_value = c(NA, p_break, p_ann, emp_p)
 )
 write.csv(tab2, "output/tables/table2_break_tests.csv", row.names = FALSE)
 
-## ---------------- stage subsamples ----------------
-ret_p1 <- as.numeric(ret)[1:bp_idx]
-ret_p2 <- as.numeric(ret)[(bp_idx + 1):length(ret)]
+tab2b <- rbind(stage1 = stage_stats(r1), stage2 = stage_stats(r2))
+write.csv(tab2b, "output/tables/table3_stage_statistics.csv")
