@@ -1,0 +1,15 @@
+# generated outputs
+output/
+*.Rhistory
+.Rhistory
+.RData
+.Rproj.user/
+.Rproj.user
+
+# macOS / Windows noise
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# keep the data folder but not transient downloads
+data/tmp/
